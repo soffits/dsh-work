@@ -1,7 +1,7 @@
 /**
  * DeepSeek Harness Host plugin: the work page.
  *
- * A thin page over a work board kept by a command line (`kith board` from Kith, or anything that answers the same JSON): the issues as board columns, and each issue
+ * A thin page over a work board kept by a command line (`kith board`, or anything that answers the same JSON): the issues as board columns, and each issue
  * as a group chat of its comments, with milestones of the DSH sessions working on it. A message
  * posted here is a board comment written as the signed-in person; the board delivers it into
  * the sessions it is for through DSH's own steering. The plugin keeps nothing but read marks.
@@ -23,7 +23,7 @@ export const inject = ['connection']
 
 export const Config = z.object({
   command: z.array(z.string()).default(['kith', 'board'])
-    .description('The board command, as an argument list. It must answer list/agents with --json and take comment and topic (Kith\'s `kith board`). A leading ~/ means the home folder.'),
+    .description('The board command, as an argument list. It must answer list/agents with --json and take comment and topic. A leading ~/ means the home folder.'),
   cwd: z.string().default('')
     .description('Where the command runs, so it finds its home. Empty: DSH\'s working folder.'),
   boardDir: z.string().default('')
