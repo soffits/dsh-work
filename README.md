@@ -69,7 +69,7 @@ case "$*" in
 esac
 ```
 
-The `command` default is the work board of the author's own companion setup, so on any other machine the page says `The board command "kith" was not found` until `command` points at yours. See `docs/decisions.md` for why the page is this thin.
+The `command` default is the author's own board command, so on any other machine the page says `The board command "kith" was not found` until `command` points at yours. See `docs/decisions.md` for why the page is this thin.
 
 ## Licence
 
