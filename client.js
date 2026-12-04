@@ -1,16 +1,3 @@
-/*
- * Browser half of dsh-work: the Work entry in the sidebar (with a red count of unread mentions of
- * the person signed in), and its page. Two views of one board: "Board", the issues as columns,
- * and "Chats", one group chat per issue plus the standing one. Tapping an issue anywhere opens
- * its chat, with the issue's fields pinned on top and the DSH sessions working on it as chips
- * that open DSH's own session view.
- *
- * Plain JavaScript in DSH's Client module format (no build step), built from DSH's own controls
- * (@deepseek-ai/dsh-client-ui-primitives) and the shared kit (ctx.uiKit: chat bubbles, the
- * composer with its @ picker, conversation rows, tiles and times). Everything comes from the
- * plugin's /api/work routes, which decide per request who is asking. Links: ?work=<issue number>,
- * ?work=general, ?work=board[&column=needs-owner|doing|waiting|done], ?work=chats.
- */
 window.__ModuleLoader__.load({
   id: '@soffits/dsh-work',
   factory(require) {
@@ -29,8 +16,6 @@ window.__ModuleLoader__.load({
     const TAG = { 'needs-owner': 'warning', doing: 'info', waiting: 'neutral', paused: 'quiet', closed: 'success' }
     const api = path => new URL(`api/work/${path}`, document.baseURI).href
 
-    // Only layout DSH's components don't cover: the page frame, the columns and cards, the two
-    // panes of the chats view, the pinned facts and the jump buttons. Colours are DSH's tokens.
     const CSS = `
 .wk-page{display:flex;flex-direction:column;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-size:14px;line-height:1.6;line-break:strict;overflow-wrap:anywhere}
 .wk-page :focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
@@ -131,8 +116,6 @@ button.wk-section{cursor:pointer;min-height:36px}
 @media (prefers-reduced-motion:reduce){.wk-card,.wk-chip,.wk-column{transition:none}.wk-card:active,.wk-chip:active{transform:none}}
 `
 
-    // ---- shared state ----
-
     const shared = { kit: null, workspace: null, mentions: 0, linked: null, version: 0, liveVersion: 0 }
     const listeners = new Set()
     const emit = () => { for (const listener of listeners) listener() }
@@ -154,17 +137,14 @@ button.wk-section{cursor:pointer;min-height:36px}
         const { mentions } = await call('summary')
         if (mentions !== shared.mentions) { shared.mentions = mentions; emit() }
       } catch {
-        // Signed out or DSH restarting: the next tick tries again.
       }
     }
-    // A notice that only says who is running leaves the board's own reads alone.
     const changed = notice => {
       shared.liveVersion += 1
       if (notice?.what !== 'live') { shared.version += 1; refreshBadge() }
       emit()
     }
 
-    /** Whether the page is phone-narrow: one pane at a time, one column at a time. */
     function useNarrow() {
       const query = '(max-width: 760px)'
       const [narrow, setNarrow] = useState(() => window.matchMedia?.(query).matches ?? false)
@@ -180,7 +160,6 @@ button.wk-section{cursor:pointer;min-height:36px}
 
     const openSession = id => { if (id && shared.workspace) shared.workspace.openSession(id) }
 
-    /** A session as a chip: its state dot and name; a tap opens it in DSH. */
     function SessionChip({ person, t }) {
       if (!person) return null
       const title = person.title ? `${person.label} · ${person.title}` : person.label
@@ -189,8 +168,6 @@ button.wk-section{cursor:pointer;min-height:36px}
         onClick: () => openSession(person.id), disabled: !person.id || !shared.workspace,
       }, person.dot && h(StateDot, { state: person.dot }), h('span', null, person.label))
     }
-
-    // ---- the board ----
 
     function Card({ room, kit, t, worker, onOpen }) {
       const today = room.next && room.next <= new Date().toISOString().slice(0, 10)
@@ -222,7 +199,6 @@ button.wk-section{cursor:pointer;min-height:36px}
         all && rooms.length > SHOWN[id] && h(Button, { variant: 'ghost', size: 'sm', className: 'wk-more', onClick: () => setAll(false) }, t('less')))
     }
 
-    /** Who is working now: each running session or child with its issue, or "no issue" for a child that holds none. */
     function LiveStrip({ kit, t, onOpen }) {
       const version = useShared(s => s.liveVersion)
       const [rows, setRows] = useState(null)
@@ -283,8 +259,6 @@ button.wk-section{cursor:pointer;min-height:36px}
         h('div', { className: 'wk-columns' }, columns.map(id => h(Column, { key: id, id, rooms: byColumn[id], kit, t, workers: data.workers, onOpen, flash: flash === id, doneDays }))))
     }
 
-    // ---- the chats ----
-
     function roomTile(kit, room) {
       if (room.kind === 'topic') return h(kit.Tile, { icon: 'hash', tone: 'muted', size: 40 })
       const [icon, tone] = TILE[room.column] ?? TILE.waiting
@@ -332,7 +306,6 @@ button.wk-section{cursor:pointer;min-height:36px}
           showArchive && (archive ?? []).map(room => h(RoomRow, { key: room.id, room, kit, t, active: open === room.id, onOpen }))))
     }
 
-    /** Comments and session milestones in time order, with day lines and the unread line. */
     function timeline(room, kit) {
       const rows = [
         ...room.comments.map(comment => ({ type: 'comment', time: comment.time, comment })),
@@ -382,7 +355,6 @@ button.wk-section{cursor:pointer;min-height:36px}
         if (room && room.comments.length > room.read) call('read', { id, count: room.comments.length }).then(refreshBadge, () => {})
       }, [room, id])
 
-      // On first show, start at the unread line (or the end); later updates keep the reader at the end if they were there.
       useEffect(() => {
         const el = scroller.current
         if (!el || !room) return
@@ -504,8 +476,6 @@ button.wk-section{cursor:pointer;min-height:36px}
         open ? h(RoomView, { key: open, id: open, data, kit, t, onBack, showBack: narrow }) : h('div', { className: 'wk-room' }, h('div', { className: 'wk-placeholder' }, h(kit.Icon, { name: 'message-square', size: 28 }))))
     }
 
-    // ---- the page ----
-
     function WorkPage({ translate: t }) {
       const kit = useShared(s => s.kit)
       if (kit === null || typeof kit.Composer !== 'function') return h('div', { className: 'wk-page' }, h('p', { className: 'wk-empty' }, t('kitMissing')))
@@ -567,7 +537,6 @@ button.wk-section{cursor:pointer;min-height:36px}
         mentions > 0 && h('span', { className: 'wk-sideBadge' }, mentions > 99 ? '99+' : String(mentions)))
     }
 
-    /** `?work=` as what to show: a view (with a column) or a room. */
     function parseLink(params) {
       const value = params.get(LINK)
       if (value === null) return null
@@ -606,7 +575,6 @@ button.wk-section{cursor:pointer;min-height:36px}
             return () => { shared.kit = null; emit() }
           }, 'work: kit')
         })
-        // DSH's own session view, for the session chips.
         ctx.inject(['uiWorkspace'], scope => {
           scope.effect(() => {
             shared.workspace = scope.uiWorkspace
@@ -618,7 +586,6 @@ button.wk-section{cursor:pointer;min-height:36px}
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL, locale: NS, inject: () => ({ translate: t }) }, WorkPage))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL, order: 12, locale: NS, label: () => t('panel') }, SidebarIcon))
 
-        // The mention badge: checked while the page is visible, at once when it becomes visible.
         ctx.effect(() => {
           let timer
           const tick = () => {
@@ -649,7 +616,6 @@ button.wk-section{cursor:pointer;min-height:36px}
               layout?.selectPanel(PANEL)
               if (layout) clearInterval(timer)
             } catch {
-              // The main slot entry is not registered yet.
             }
             if (++tries > 50) clearInterval(timer)
           }, 100)

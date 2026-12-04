@@ -1,11 +1,3 @@
-/**
- * DeepSeek Harness Host plugin: the work page.
- *
- * A thin page over a work board kept by a command line (`kith board`, or anything that answers the same JSON): the issues as board columns, and each issue
- * as a group chat of its comments, with milestones of the DSH sessions working on it. A message
- * posted here is a board comment written as the signed-in person; the board delivers it into
- * the sessions it is for through DSH's own steering. The plugin keeps nothing but read marks.
- */
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -52,7 +44,6 @@ export const Config = z.object({
     .description('How many days closed issues stay in the Done column.'),
 })
 
-/** @param {import('@deepseek-ai/cordis').Context} ctx */
 export function apply(ctx, config) {
   const logger = ctx.logger('work')
   const home = homedir()
@@ -62,7 +53,6 @@ export function apply(ctx, config) {
   }
   const warn = message => logger.warn(message)
   const command = (config.command?.length ? config.command : ['kith', 'board']).map((part, i) => (i === 0 && part.startsWith('~/') ? absolute(part) : part))
-  // A command named without a path is looked up on PATH, with the home's own bin folder added.
   const env = { ...process.env, PATH: [process.env.PATH, join(home, '.local', 'bin')].filter(Boolean).join(delimiter) }
   const board = createBoard({ command, cwd: config.cwd ? absolute(config.cwd) : '', dir: config.boardDir ? absolute(config.boardDir) : '', env })
   const marks = createMarks(absolute(config.dataDir || '~/.dsh/work'))
@@ -75,7 +65,6 @@ export function apply(ctx, config) {
   const routes = createRoutes({
     board, sessions, marks, people, changes, streams,
     identity: () => ctx.get('requestIdentity'),
-    // Read on each request, so an update that changes only words shows without a restart.
     strings: () => readLocales(localeDir, { warn }).then(tables),
     settings: {
       access: lower(config.access),
@@ -87,7 +76,6 @@ export function apply(ctx, config) {
     },
   })
   for (const route of routes) ctx.connection.fetch.register(route)
-  // A session starting, stopping or ending its turn changes who is working now.
   for (const event of ['agent/created', 'agent/status', 'agent/disposed']) ctx.on(event, () => changes.announce('live'))
   ctx.effect(() => () => {
     streams.close()

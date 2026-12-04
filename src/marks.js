@@ -1,10 +1,3 @@
-/**
- * Read marks, one small file per person: `<dataDir>/<person>/read.json`,
- * `{ "since": "<ISO>", "rooms": { "<room id>": <comments seen> } }`. Comments are append-only, so a
- * count is an exact cursor. On a person's first visit every room counts as read up to where it
- * stands, so it isn't a wall of old threads; a room whose first comment came after that starts
- * unread, so nothing new slips by.
- */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -29,10 +22,6 @@ export function createMarks(dataDir) {
     await rename(tmp, path(person))
   }
 
-  /**
-   * This person's counts for these rooms. `current` maps a room id to `{ count, first }`: its
-   * comments now and the time of its first one (ISO, or null).
-   */
   async function counts(person, current, now = new Date()) {
     if (!PERSON_PATTERN.test(person ?? '')) return Object.fromEntries(Object.entries(current).map(([id, room]) => [id, room.count]))
     const marks = await load(person)
@@ -56,7 +45,6 @@ export function createMarks(dataDir) {
     return out
   }
 
-  /** Mark a room read up to `count` comments (never backwards unless `force`). */
   async function mark(person, id, count, force = false) {
     if (!PERSON_PATTERN.test(person ?? '')) return
     const marks = await load(person)

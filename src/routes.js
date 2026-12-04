@@ -1,17 +1,3 @@
-/**
- * The page's API: exact Fetch routes under DSH's `/api`, so DSH admits the browser first and the
- * sign-in plugin's `requestIdentity` sees the request. Every answer is decided here, per request.
- *
- *   GET  /api/work/overview            rooms for the board and the chat list, counts, who is asking
- *   GET  /api/work/archived            closed issues (their chats stay readable)
- *   GET  /api/work/live                the sessions running now, each with its issues (or none)
- *   GET  /api/work/room?id=            one room: fields, comments with session milestones, the @ list
- *   POST /api/work/post                { id, text }: a comment as the signed-in person, delivered by the rule
- *   POST /api/work/read                { id, count }: read up to this many comments
- *   GET  /api/work/summary             unread mentions of the caller (the sidebar badge)
- *   GET  /api/work/events              text/event-stream: a notice whenever the board or the caller's marks change
- *   GET  /api/work/strings             the page's words by language tag
- */
 import { viewerOf } from './access.js'
 import { liveRows } from './live.js'
 import { COLUMNS, boardTime, members, mentions, mentionsIn, recipients, roomOf, sameSession, shortId, unreadOf, visible } from './rooms.js'
@@ -39,22 +25,9 @@ async function body(request) {
   }
 }
 
-/**
- * @param {object} o
- * @param {ReturnType<import('./board.js').createBoard>} o.board
- * @param {ReturnType<import('./sessions.js').createSessions>} o.sessions
- * @param {ReturnType<import('./marks.js').createMarks>} o.marks
- * @param {ReturnType<import('@soffits/dsh-plugin-sdk/host').createPeople>} o.people
- * @param {() => any} o.identity - the requestIdentity service now, if any
- * @param {object} o.settings - { access, owner, names, assistant: { ref, name }, general, doneDays }
- * @param {ReturnType<import('./changes.js').createChanges>} o.changes
- * @param {ReturnType<import('@soffits/dsh-plugin-sdk/host').createEventStreams>} o.streams - the open event streams, ended when the plugin unloads
- * @param {() => Promise<object>} o.strings
- */
 export function createRoutes({ board, sessions, marks, people, identity, settings, changes, streams, strings }) {
   const { access, owner, names, assistant, general, doneDays } = settings
   const everyone = new Set([owner, ...Object.keys(access), ...Object.keys(names)].filter(Boolean).map(id => id.toLowerCase()))
-  /** The assistant's main session: whoever holds its board name now (or a session id), so a successor takes over by claiming the name. */
   const assistantIn = snap => {
     const ref = assistant.ref
     if (!ref) return { token: '', id: null }
@@ -77,7 +50,6 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     }
   }
 
-  /** The board as this viewer may see it: open issues, the standing topic, closed ones. */
   async function seen(viewer) {
     const snap = await board.snapshot()
     const topic = snap.topics.find(entry => String(entry.title).trim().toLowerCase() === general.toLowerCase()) ?? null
@@ -85,7 +57,6 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     return { snap, open: snap.open.filter(show), topic: topic && show(topic) ? topic : null, closed: snap.closed.filter(show), generalVisible: viewer.level === 'all' || topic !== null && show(topic) }
   }
 
-  /** How an author or member is shown: a person by name, the assistant by its name, a session by its board name. */
   function who(ref, snap) {
     const agents = snap.agents
     const value = String(ref ?? '')
@@ -139,7 +110,6 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     })
   })
 
-  /** Who is working now. Every session is named, so only a viewer who reads every room sees it. */
   const live = handle(async (_request, viewer) => {
     if (viewer.level !== 'all') return json(200, { sessions: [] })
     const { snap, open } = await seen(viewer)
@@ -152,7 +122,6 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     return json(200, { rooms: closed.map(entry => roomOf(entry, { closed: true })).sort((a, b) => String(b.closed).localeCompare(String(a.closed))) })
   })
 
-  /** The entry behind a room id the viewer may see, open or closed; `general` before its topic exists is null. */
   async function entryOf(viewer, id) {
     if (typeof id !== 'string' || !ROOM_ID.test(id)) throw fail(400, 'No such room.')
     const { snap, open, topic, closed, generalVisible } = await seen(viewer)
@@ -162,7 +131,6 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     throw fail(404, 'No such room, or not one you can see.')
   }
 
-  /** The @ list: the room's members first, then sessions the board saw lately, the assistant, people, and @all. */
   function candidates(entry, snap, viewer, described) {
     const out = []
     const add = row => { if (!out.some(c => c.token.toLowerCase() === row.token.toLowerCase())) out.push(row) }
@@ -228,7 +196,6 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     if (closed) return json(409, { error: 'This issue is closed; its chat is read-only.' })
     if (viewer.level !== 'all' && !(entry !== null && visible(entry, viewer))) return json(403, { error: 'You can read this chat but not write in it.' })
     if (entry === null) {
-      // The standing chat is a board topic, made by the first message sent to it.
       await board.topic(general, viewer.person)
       snap = await board.snapshot()
       entry = snap.topics.find(row => String(row.title).trim().toLowerCase() === general.toLowerCase())

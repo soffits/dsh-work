@@ -1,43 +1,21 @@
-/**
- * Board entries as rooms: pure functions, no I/O.
- *
- * An entry is what `kith board list --json` prints for an issue or topic: number, title,
- * status, assignee (a session or its short id), labels, next date, step and the append-only
- * comment thread. A room is that entry as the page shows it, in a board column and as a chat. A needs-owner
- * entry may carry `points`, what the owner earns by answering (the board sets it only for an owner who plays
- * a points game), which a viewer who reads every room is shown.
- */
-
-/** Board columns, in order, and the statuses each takes. Closed entries go to `done` for a few days. */
 export const COLUMNS = Object.freeze(['needs-owner', 'doing', 'waiting', 'done'])
 const COLUMN_OF = { 'needs-owner': 'needs-owner', doing: 'doing', waiting: 'waiting', paused: 'waiting' }
 
-/**
- * The board's own mention rule: may follow CJK text, isn't part of an address or a package scope
- * (`@scope/name`), and code in backticks and links name nobody.
- */
 export const MENTION = /(?<![A-Za-z0-9_.@])@([\p{L}\p{N}](?:[\p{L}\p{N}._-]*[\p{L}\p{N}])?)(?![\p{L}\p{N}_/])/gu
 const NOT_SPOKEN = /```[\s\S]*?```|`[^`\n]*`|\b[a-z][a-z0-9+.-]*:\/\/\S+/gi
 export const mentionsIn = text => [...new Set([...String(text ?? '').replace(NOT_SPOKEN, ' ').matchAll(MENTION)].map(match => match[1].toLowerCase()))]
 
 const KIND_PREFIX = /^session-/
-/** The short form a session goes by on the board: its id without a kind prefix, first 8 characters. */
 export const shortId = id => String(id ?? '').replace(KIND_PREFIX, '').slice(0, 8)
 
-/** A board time ("2026-11-17T15:39:00-05:00", "2026-11-17 11:50 by x", "2026-11-17") as epoch ms, or NaN. */
 export function boardTime(value) {
   const text = String(value ?? '').trim().split(' by ')[0]
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return Date.parse(`${text}T12:00:00`)
   return Date.parse(text.replace(' ', 'T'))
 }
 
-/** The id a room is addressed by: an issue's number, else the entry id (a topic). */
 export const roomId = entry => (entry.number !== undefined && entry.number !== null && entry.number !== '' && entry.kind !== 'topic' ? String(entry.number) : String(entry.id))
 
-/**
- * Who takes part in an entry: its assignee and every author of a comment, oldest first, without
- * people (authors with a profile write as themselves, they aren't sessions to steer).
- */
 export function members(entry, people = new Set()) {
   const out = []
   for (const who of [entry.assignee, ...(entry.comments ?? []).map(c => c.author)]) {
@@ -48,14 +26,12 @@ export function members(entry, people = new Set()) {
   return out
 }
 
-/** Whether two board references name the same session (a full id and its short form do). */
 export function sameSession(a, b) {
   const x = shortId(a).toLowerCase()
   const y = shortId(b).toLowerCase()
   return x !== '' && x === y
 }
 
-/** One room as the list and the board show it. `closed` entries carry `closed` (a day) and an outcome. */
 export function roomOf(entry, { closed = false, points = false } = {}) {
   const comments = entry.comments ?? []
   const last = comments[comments.length - 1]
@@ -81,13 +57,8 @@ export function roomOf(entry, { closed = false, points = false } = {}) {
   }
 }
 
-/** Whether a comment mentions this person. */
 export const mentions = (comment, person) => person !== undefined && person !== null && mentionsIn(comment.text).includes(String(person).toLowerCase())
 
-/**
- * What a person hasn't read in a room: comments after `read` (a count of comments seen) not
- * written by them, and how many of those mention them.
- */
 export function unreadOf(entry, read, person) {
   const comments = entry.comments ?? []
   let unread = 0
@@ -100,14 +71,6 @@ export function unreadOf(entry, read, person) {
   return { unread, mentioned }
 }
 
-/**
- * Who a message from a person goes to, by the rule the owner set:
- * - `@all`: every member of the room, and the assistant;
- * - any other mention: those named (people just see it), and the assistant;
- * - no mention: the room's working sessions (its assignee and members that are live now), and the assistant.
- * Returns the sessions to add with `--to` (mentions in the text are delivered by the board itself)
- * and every session it will reach, for the composer's "to" line.
- */
 export function recipients({ text, entry, people = new Set(), live = () => false, assistant = '' }) {
   const named = mentionsIn(text)
   const all = members(entry, people)
@@ -130,7 +93,6 @@ export function recipients({ text, entry, people = new Set(), live = () => false
   return { reach, extra, people: named.filter(name => people.has(name)) }
 }
 
-/** Rooms a viewer may see: everything at level `all`; at `mentioned`, only rooms that mention them. */
 export function visible(entry, viewer) {
   if (viewer.level === 'all') return true
   if (viewer.level !== 'mentioned') return false

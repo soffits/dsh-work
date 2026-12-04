@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { apply } from '../index.js'
 
-// Cordis 4 has no 'dispose' event: a listener on it never runs. Only effects are torn down.
 function fakeContext() {
   const disposers = []
   const handlers = new Map()
