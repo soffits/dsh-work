@@ -9,10 +9,15 @@ const KINDS = ['topic', 'room']
 const KIND_PREFIX = /^session-/
 export const shortId = id => String(id ?? '').replace(KIND_PREFIX, '').slice(0, 8)
 
-export function boardTime(value) {
+const ZONE = /(?:Z|[+-]\d{2}:?\d{2})$/
+
+export const zoneOf = value => String(value ?? '').trim().match(ZONE)?.[0] ?? ''
+
+export function boardTime(value, zone = '') {
   const text = String(value ?? '').trim().split(' by ')[0]
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return Date.parse(`${text}T12:00:00`)
-  return Date.parse(text.replace(' ', 'T'))
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return Date.parse(`${text}T12:00:00${zone}`)
+  const stamp = text.replace(' ', 'T')
+  return Date.parse(ZONE.test(stamp) ? stamp : `${stamp}${zone}`)
 }
 
 export const roomId = entry => (entry.number !== undefined && entry.number !== null && entry.number !== '' && entry.kind !== 'topic' && entry.kind !== 'room' ? String(entry.number) : String(entry.id))
@@ -36,7 +41,8 @@ export function sameSession(a, b) {
 export function roomOf(entry, { closed = false, points = false } = {}) {
   const comments = entry.comments ?? []
   const last = comments[comments.length - 1]
-  const times = [entry.created, entry.updated, last?.time, closed ? entry.closed : undefined].map(boardTime).filter(Number.isFinite)
+  const zone = zoneOf(last?.time)
+  const times = [entry.created, entry.updated, last?.time, closed ? entry.closed : undefined].map(value => boardTime(value, zone)).filter(Number.isFinite)
   const latest = times.length > 0 ? Math.max(...times) : NaN
   return {
     id: roomId(entry),

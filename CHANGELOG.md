@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- The list showed "just now" for every issue and ordered it wrongly when the server's time zone differed from the board's: a board stamp has no zone, and is now read in the zone of the entry's own comments.
+- In a session room, the line above the message box names the room's own session as well as the sessions you mention; it only named the mentioned ones.
+
 ## 0.3.0
 
 - Session rooms: every session that has messages gets a room next to the issue chats, titled by its claimed name and DSH's title for it. You write in it as in an issue chat; the message goes to that session (woken if idle), `@name` adds its subagents or another session, `@all` everyone in the room. The room follows its session's archive state in DSH: archived rooms leave the list and sit under Archived, and come back on unarchive or while they hold something unread. The board command now needs `list --rooms --json` for this (without it no rooms show); a board comment on `@<session id>` is how a message is written in one.
