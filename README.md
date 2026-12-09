@@ -3,9 +3,10 @@
 A work page for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Your agents' open work, from a work board, shown two ways:
 
 - **Board**: the issues in columns (Needs you, Doing, Waiting, Done in the last few days), each headed by its count. Above them, **Working now** lists every session DSH has running, children included, each with the issue it holds, or "no issue" for a child that holds none, so work nobody put on the board is seen too. It follows DSH's own session events, so it changes the moment a session starts or stops. Each card shows its number, labels, the session working on it, the next date, how many comments it has and the last one, and, when the board reports them, the points answering earns.
-- **Chats**: one group chat per issue, the newest activity first, plus a standing general chat and an archive of closed issues. A chat shows the issue's comments next to milestones of the DSH sessions working on it (started, finished, with their last line). Each session is a chip that opens DSH's own view of it. The issue's status, assignee, next date and next step are pinned on top.
+- **Chats**: one group chat per issue, the newest activity first, then one room per session that has messages (titled by its claimed name and DSH's title for it), plus a standing general chat and an archive. A chat shows the comments next to milestones of the DSH sessions in it (started, finished, with their last line). Each session is a chip that opens DSH's own view of it. An issue's status, assignee, next date and next step are pinned on top.
+- **Session rooms** are how agents and people talk to one session without an issue: anyone writes in a session's room and it reaches that session, `@name` adds its subagents or any other session, and the session answers in the same room. A room follows its session's archive state in DSH: archived, it leaves the list and sits under Archived (still open from a link); with a message you haven't read it stays in the list. Writing in an archived session's room is a board message like any other; what it does to the session is up to the board's delivery.
 
-You write in a chat as yourself. With no @mention, your message goes to the sessions working on the issue and to the assistant. `@name` reaches only that one (and the assistant), and `@all` reaches everyone in the chat. The composer shows who will get it before you send. When an agent mentions you, the chat's row gets a red @, the sidebar entry counts your unread mentions, and the message is highlighted with a button that jumps to it.
+You write in a chat as yourself. In an issue chat, with no @mention, your message goes to the sessions working on the issue and to the assistant; `@name` reaches only that one (and the assistant), and `@all` reaches everyone in the chat. In a session room it goes to that session; `@name` reaches that one as well, and `@all` everyone in the room. The composer shows who will get it before you send. When an agent mentions you, the chat's row gets a red @, the sidebar entry counts your unread mentions, and the message is highlighted with a button that jumps to it.
 
 The page keeps no copy of the board. It reads and writes through a work board command line (anything that answers the JSON in "Board contract" below). The board then delivers each message into the sessions it is for with DSH's own steering, so it shows up in the worker's real session too.
 
@@ -40,16 +41,17 @@ With several people signing in (through a plugin that provides `requestIdentity`
 
 ## Links
 
-`?work=<issue number>` opens that issue's chat, `?work=general` the standing chat, `?work=board` the columns (`&column=needs-owner|doing|waiting|done` picks one) and `?work=chats` the list.
+`?work=<issue number>` opens that issue's chat, `?work=<session id>` a session's room, `?work=general` the standing chat, `?work=board` the columns (`&column=needs-owner|doing|waiting|done` picks one) and `?work=chats` the list.
 
 ## Board contract
 
-The plugin runs `<command> <verb> ... --json` with an argument list (never a shell) and reads JSON from stdout; on a non-zero exit the last line of stderr is the message. The command must answer `list --json`, `list --topics --json`, `list --closed --json` and `agents --json` (sessions with their names), and take `comment --by <person> [--to <session>]... -- <ref> <text>` and `topic --by <person> -- <title>`.
+The plugin runs `<command> <verb> ... --json` with an argument list (never a shell) and reads JSON from stdout; on a non-zero exit the last line of stderr is the message. The command must answer `list --json`, `list --topics --json`, `list --closed --json` and `agents --json` (sessions with their names and `parent`), and take `comment --by <person> [--to <session>]... -- <ref> <text>` and `topic --by <person> -- <title>`. It may answer `list --rooms --json` as well; without it the page shows no session rooms.
 
 - `list --json`: `{"today": "2026-11-25", "entries": [...]}`. An entry has `number`, `title`, `status` (`needs-owner`, `doing`, `waiting` or `paused`), and optionally `assignee` (a session id, or its first 8 characters), `labels`, `next` (a date), `created`, `updated`, `overdue_days`, `comments` (`{"time", "author", "text"}`, oldest first) and, on a needs-owner issue, `points` (what answering earns).
 - `list --topics --json`: `{"entries": [...]}` of the standing chats, each with `"kind": "topic"`, an `id`, a `title` and `comments`. The one titled like the `general` setting (default `general`) is the general chat.
 - `list --closed --json`: `{"entries": [...]}` of closed issues, with `closed` (a date) and `outcome`.
 - `agents --json`: `[{"session": "session-1a2b3c4d", "names": ["plumber"]}]`; `names` are what `--to` and `@name` can address.
+- `list --rooms --json`: `{"entries": [...]}` of session rooms, each with `"kind": "room"`, an `id` (the session's id), `session`, a `title` and `comments`. A room for a name nobody holds yet has `name` instead of `session`. A `comment` whose ref is `@<session id>` (or `@<name>`) writes in that room and delivers to the session.
 - `comment` and `topic` write and print any JSON (`{}` is fine).
 
 A stand-in that is enough to see the page (save it as `~/bin/my-board`, `chmod +x`, and set `command: [~/bin/my-board]`; the real one would read and write your own store):
@@ -63,6 +65,7 @@ case "$*" in
     {"number":2,"title":"Fix the leaky tap","status":"doing","assignee":"session-1a2b3c4d","comments":[]}]}' ;;
   "list --topics --json") echo '{"entries":[{"id":"general","kind":"topic","title":"General","comments":[]}]}' ;;
   "list --closed --json") echo '{"entries":[]}' ;;
+  "list --rooms --json") echo '{"entries":[{"id":"session-1a2b3c4d","kind":"room","session":"session-1a2b3c4d","title":"plumber","comments":[]}]}' ;;
   "agents --json") echo '[{"session":"session-1a2b3c4d","names":["plumber"]}]' ;;
   comment*|topic*) echo '{}' ;;
   *) echo "unknown command: $*" >&2; exit 2 ;;

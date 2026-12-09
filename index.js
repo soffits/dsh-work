@@ -13,6 +13,8 @@ import { createSessions } from './src/sessions.js'
 export const name = 'dsh-work'
 export const inject = ['connection']
 
+const ARCHIVE_SETTLE_MS = 300
+
 export const Config = z.object({
   command: z.array(z.string()).default(['kith', 'board'])
     .description('The board command, as an argument list. It must answer list/agents with --json and take comment and topic. A leading ~/ means the home folder.'),
@@ -56,7 +58,7 @@ export function apply(ctx, config) {
   const env = { ...process.env, PATH: [process.env.PATH, join(home, '.local', 'bin')].filter(Boolean).join(delimiter) }
   const board = createBoard({ command, cwd: config.cwd ? absolute(config.cwd) : '', dir: config.boardDir ? absolute(config.boardDir) : '', env })
   const marks = createMarks(absolute(config.dataDir || '~/.dsh/work'))
-  const sessions = createSessions(() => ({ sessionQuery: ctx.get('sessionQuery'), agents: ctx.get('agents') }))
+  const sessions = createSessions(() => ({ sessionQuery: ctx.get('sessionQuery'), agents: ctx.get('agents'), workspaceRegistry: ctx.get('workspaceRegistry') }))
   const people = createPeople({ people: config.people ?? {}, peopleFile: config.peopleFile ? absolute(config.peopleFile) : '', peopleKey: config.peopleKey ?? '' }, { warn })
   const changes = createChanges({ boardSignature: () => board.signature(), marksPath: marks.path })
   const streams = createEventStreams()
@@ -77,7 +79,19 @@ export function apply(ctx, config) {
   })
   for (const route of routes) ctx.connection.fetch.register(route)
   for (const event of ['agent/created', 'agent/status', 'agent/disposed']) ctx.on(event, () => changes.announce('live'))
+  const settling = new Set()
+  for (const event of ['workspace/session-archived', 'workspace/session-unarchiving']) {
+    ctx.on(event, () => {
+      const timer = setTimeout(() => {
+        settling.delete(timer)
+        changes.announce('archive')
+      }, ARCHIVE_SETTLE_MS)
+      settling.add(timer)
+    })
+  }
   ctx.effect(() => () => {
+    for (const timer of settling) clearTimeout(timer)
+    settling.clear()
     streams.close()
     changes.stop()
   })

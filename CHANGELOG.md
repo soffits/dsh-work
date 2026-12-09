@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Session rooms: every session that has messages gets a room next to the issue chats, titled by its claimed name and DSH's title for it. You write in it as in an issue chat; the message goes to that session (woken if idle), `@name` adds its subagents or another session, `@all` everyone in the room. The room follows its session's archive state in DSH: archived rooms leave the list and sit under Archived, and come back on unarchive or while they hold something unread. The board command now needs `list --rooms --json` for this (without it no rooms show); a board comment on `@<session id>` is how a message is written in one.
+- Open pages update when a session is archived or unarchived.
+
 ## 0.2.6
 
 - Depends on `@soffits/dsh-plugin-sdk` `^0.2.0` (it was `^0.1.0`, which a profile with the current SDK 0.2.0 could not share, so npm kept a second copy of 0.1.0 beside it). 0.2.0 only added an option to `buildClient`; nothing here changes.

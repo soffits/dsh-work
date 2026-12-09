@@ -29,7 +29,7 @@ export function unreadable(command, error) {
 
 export async function folderSignature(dir) {
   const parts = []
-  for (const sub of ['', 'closed']) {
+  for (const sub of ['', 'closed', 'rooms']) {
     let names
     try {
       names = await readdir(join(dir, sub))
@@ -70,12 +70,14 @@ export function createBoard({ command, cwd, dir = '', env, run = runCommand }) {
       json(['list', '--topics']),
       json(['list', '--closed']),
       json(['agents']).catch(() => []),
-    ]).catch(error => { throw unreadable(command, error) }).then(([open, topics, closed, agents]) => ({
+      json(['list', '--rooms']).catch(() => ({ entries: [] })),
+    ]).catch(error => { throw unreadable(command, error) }).then(([open, topics, closed, agents, rooms]) => ({
       today: open.today ?? null,
       open: open.entries ?? [],
       topics: topics.entries ?? [],
       closed: closed.entries ?? [],
       agents: Array.isArray(agents) ? agents : [],
+      rooms: rooms.entries ?? [],
     }))
     cache = { key, at: Date.now(), value }
     value.catch(() => { if (cache?.value === value) cache = null })

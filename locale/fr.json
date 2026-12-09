@@ -61,6 +61,9 @@
     "loading": "Chargement…",
     "live.title": "En ce moment",
     "live.empty": "Personne ne travaille en ce moment.",
-    "live.noIssue": "sans ticket"
+    "live.noIssue": "sans ticket",
+    "sessionRooms": "Sessions",
+    "field.session": "Session",
+    "archivedNote": "Cette session est archivée. Un message la réveille, puis elle est archivée de nouveau quand elle a fini."
   }
 }

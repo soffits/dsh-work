@@ -5,6 +5,7 @@ export const MENTION = /(?<![A-Za-z0-9_.@])@([\p{L}\p{N}](?:[\p{L}\p{N}._-]*[\p{
 const NOT_SPOKEN = /```[\s\S]*?```|`[^`\n]*`|\b[a-z][a-z0-9+.-]*:\/\/\S+/gi
 export const mentionsIn = text => [...new Set([...String(text ?? '').replace(NOT_SPOKEN, ' ').matchAll(MENTION)].map(match => match[1].toLowerCase()))]
 
+const KINDS = ['topic', 'room']
 const KIND_PREFIX = /^session-/
 export const shortId = id => String(id ?? '').replace(KIND_PREFIX, '').slice(0, 8)
 
@@ -14,11 +15,11 @@ export function boardTime(value) {
   return Date.parse(text.replace(' ', 'T'))
 }
 
-export const roomId = entry => (entry.number !== undefined && entry.number !== null && entry.number !== '' && entry.kind !== 'topic' ? String(entry.number) : String(entry.id))
+export const roomId = entry => (entry.number !== undefined && entry.number !== null && entry.number !== '' && entry.kind !== 'topic' && entry.kind !== 'room' ? String(entry.number) : String(entry.id))
 
 export function members(entry, people = new Set()) {
   const out = []
-  for (const who of [entry.assignee, ...(entry.comments ?? []).map(c => c.author)]) {
+  for (const who of [entry.assignee, entry.session, ...(entry.comments ?? []).map(c => c.author)]) {
     const value = String(who ?? '').trim()
     if (value === '' || people.has(value.toLowerCase()) || out.some(id => sameSession(id, value))) continue
     out.push(value)
@@ -40,12 +41,13 @@ export function roomOf(entry, { closed = false, points = false } = {}) {
   return {
     id: roomId(entry),
     number: entry.kind === 'topic' ? null : Number(entry.number) || null,
-    kind: entry.kind === 'topic' ? 'topic' : 'issue',
+    kind: KINDS.includes(entry.kind) ? entry.kind : 'issue',
     title: String(entry.title ?? ''),
     status: closed ? 'closed' : String(entry.status ?? ''),
-    column: closed ? 'done' : COLUMN_OF[entry.status] ?? 'waiting',
+    column: closed ? 'done' : entry.kind === 'room' ? null : COLUMN_OF[entry.status] ?? 'waiting',
     labels: Array.isArray(entry.labels) ? entry.labels.map(String) : [],
     assignee: entry.assignee ? String(entry.assignee) : null,
+    session: entry.session ? String(entry.session) : null,
     next: entry.next ? String(entry.next) : null,
     overdue: Number(entry.overdue_days) > 0,
     points: points && !closed && entry.status === 'needs-owner' && Number(entry.points) > 0 ? Number(entry.points) : null,
@@ -74,6 +76,10 @@ export function unreadOf(entry, read, person) {
 export function recipients({ text, entry, people = new Set(), live = () => false, assistant = '' }) {
   const named = mentionsIn(text)
   const all = members(entry, people)
+  if (entry.kind === 'room') {
+    const reach = named.includes('all') ? all : [entry.session ?? entry.name, ...named.filter(name => !people.has(name))]
+    return { reach, extra: [], people: named.filter(name => people.has(name)) }
+  }
   let reach
   let extra
   if (named.includes('all')) {

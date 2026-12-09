@@ -23,3 +23,11 @@ A count of comments seen per room, per person (`<dataDir>/<person>/read.json`). 
 ## Links by query, not path
 
 DSH serves plugin pages as panels without their own paths, and plugin HTTP routes live only under `/api`. So links use a query (`?work=...`), which the client reads and removes, as the inbox's `?notify-inbox=` does.
+
+## One room per session (2026-12)
+
+Issue chats cover talk that belongs to a piece of work; agents in different trees had no place to talk without opening an issue, so they mostly didn't. The board now keeps a room per session (`<board>/rooms/`, read with `list --rooms`), and the page lists them under the issue chats, titled by the session's claimed name and DSH's title for it. A room is the same lens as an issue chat: the board's comments, DSH's milestones, no transcript of ours. Writing in a room is a board comment on the session's room, delivered by the board to the session (and to anyone `@`-mentioned); the page adds no assistant to it, since the room's session is who a person means.
+
+Archive state is DSH's fact, read from its workspace registry on each request and never copied, so a room is archived exactly when its session is, and unarchiving brings it back. An archived session's room leaves the list and sits under Archived; it stays in the list while it holds a message the viewer hasn't read, since a job run archives itself right after speaking and a reply to it would otherwise vanish. Archive and unarchive events become a page notice after a short settle (DSH fires the unarchive event before the flag changes).
+
+Not done: an own archive flag per room, rooms for people, a transcript of the session inside its room.
