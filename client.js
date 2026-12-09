@@ -397,7 +397,7 @@ button.wk-section{cursor:pointer;min-height:36px}
       const byToken = new Map(room.candidates.map(candidate => [candidate.token.toLowerCase(), candidate.label ?? candidate.token]))
       const named = kit.mentionsIn(draft)
       const to = named.includes('all') ? [t('everyone')]
-        : named.length > 0 ? [...named.map(token => byToken.get(token) ?? token), ...room.defaultTo.filter(w => w.kind === 'assistant').map(w => w.label)]
+        : named.length > 0 ? [...new Set([...named.map(token => byToken.get(token) ?? token), ...room.defaultTo.filter(w => info.kind === 'room' || w.kind === 'assistant').map(w => w.label)])]
           : room.defaultTo.map(w => w.label)
       const send = async () => {
         setSending(true)

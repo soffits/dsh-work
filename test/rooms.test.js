@@ -106,3 +106,9 @@ test('a session is read through one observation, released after, without a full 
   const broken = createSessions(() => ({ sessionQuery: { observeSession: async () => { throw new Error('unknown') } }, agents: new Map() }))
   assert.equal((await broken.describe(['x'], [], { finals: true }))[0].title, null)
 })
+
+test('a board stamp without a zone takes the zone of the entry\'s comments, so it never lands in the future', () => {
+  const stamped = { ...issue, updated: '2026-11-17 15:12 by x', comments: [{ time: '2026-11-17T15:10:00+08:00', author: A, text: 'ok' }] }
+  assert.equal(roomOf(stamped).latest, new Date('2026-11-17T15:12:00+08:00').toISOString())
+  assert.equal(roomOf({ ...stamped, comments: [] }).latest, new Date(Date.parse('2026-11-17T15:12')).toISOString())
+})
