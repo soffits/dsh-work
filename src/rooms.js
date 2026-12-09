@@ -38,10 +38,15 @@ export function sameSession(a, b) {
   return x !== '' && x === y
 }
 
-export function roomOf(entry, { closed = false, points = false } = {}) {
+export function boardZone(entries) {
+  const stamps = entries.flatMap(entry => entry.comments ?? []).map(comment => ({ at: Date.parse(comment.time), zone: zoneOf(comment.time) })).filter(stamp => stamp.zone !== '' && Number.isFinite(stamp.at))
+  return stamps.reduce((newest, stamp) => (newest === null || stamp.at > newest.at ? stamp : newest), null)?.zone ?? ''
+}
+
+export function roomOf(entry, { closed = false, points = false, zone: fallback = '' } = {}) {
   const comments = entry.comments ?? []
   const last = comments[comments.length - 1]
-  const zone = zoneOf(last?.time)
+  const zone = zoneOf(last?.time) || fallback
   const times = [entry.created, entry.updated, last?.time, closed ? entry.closed : undefined].map(value => boardTime(value, zone)).filter(Number.isFinite)
   const latest = times.length > 0 ? Math.max(...times) : NaN
   return {

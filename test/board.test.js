@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createBoard } from '../src/board.js'
 
 const list = JSON.stringify({ entries: [{ number: 1, title: 'One', status: 'doing' }] })
-const answers = { list: list, 'list --topics': '{"entries":[]}', 'list --closed': '{"entries":[]}' }
+const answers = { list: list, 'list --topics': '{"entries":[]}', 'list --closed': '{"entries":[]}', 'list --rooms': '{"entries":[]}' }
 
 test('a command that answers the reads gives a snapshot', async () => {
   const board = createBoard({ command: ['board'], run: async argv => answers[argv.slice(1, -1).join(' ')] ?? '[]' })
