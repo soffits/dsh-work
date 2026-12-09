@@ -261,6 +261,7 @@ button.wk-section{cursor:pointer;min-height:36px}
 
     function roomTile(kit, room) {
       if (room.kind === 'topic') return h(kit.Tile, { icon: 'hash', tone: 'muted', size: 40 })
+      if (room.kind === 'room') return h(kit.Tile, { icon: 'bot', tone: room.archived ? 'muted' : 'accent', size: 40 })
       const [icon, tone] = TILE[room.column] ?? TILE.waiting
       return h(kit.Tile, { icon, tone, size: 40 })
     }
@@ -271,7 +272,7 @@ button.wk-section{cursor:pointer;min-height:36px}
       return h(kit.ConversationRow, {
         icon: roomTile(kit, room),
         title: room.kind === 'topic' ? t('general') : room.number ? `#${room.number} ${room.title}` : room.title,
-        dot: worker?.state === 'running' ? h(StateDot, { state: 'done' }) : null,
+        dot: worker?.state === 'running' || room.state === 'running' ? h(StateDot, { state: 'done' }) : null,
         preview,
         time: room.latest ? h(kit.TimeAgo, { at: room.latest }) : null,
         unread: room.unread ?? 0,
@@ -290,6 +291,7 @@ button.wk-section{cursor:pointer;min-height:36px}
         call('archived').then(body => setArchive(body.rooms), () => setArchive([]))
       }, [showArchive, archive])
       const rooms = filter === 'mentions' ? data.rooms.filter(room => room.mentioned > 0) : data.rooms
+      const chats = filter === 'mentions' ? data.sessionRooms.filter(room => room.mentioned > 0) : data.sessionRooms
       const general = data.general && (filter === 'all' || data.general.mentioned > 0) ? data.general : null
       return h('div', { className: 'wk-list' },
         h('div', { className: 'wk-listTools', role: 'group', 'aria-label': t('filters') },
@@ -300,7 +302,9 @@ button.wk-section{cursor:pointer;min-height:36px}
           general && h(RoomRow, { room: general, kit, t, active: open === general.id, onOpen }),
           rooms.length > 0 && h('div', { className: 'wk-section' }, t('issues'), h('span', { className: 'wk-n' }, rooms.length)),
           rooms.map(room => h(RoomRow, { key: room.id, room, kit, t, workers: data.workers, active: open === room.id, onOpen })),
-          filter === 'mentions' && rooms.length === 0 && !general && h('p', { className: 'wk-empty' }, t('empty.mentions')),
+          chats.length > 0 && h('div', { className: 'wk-section' }, t('sessionRooms'), h('span', { className: 'wk-n' }, chats.length)),
+          chats.map(room => h(RoomRow, { key: room.id, room, kit, t, active: open === room.id, onOpen })),
+          filter === 'mentions' && rooms.length === 0 && chats.length === 0 && !general && h('p', { className: 'wk-empty' }, t('empty.mentions')),
           filter === 'all' && data.archived > 0 && h('button', { type: 'button', className: 'wk-section', 'aria-expanded': showArchive, onClick: () => setShowArchive(value => !value) },
             h(showArchive ? IconChevronDownOutlineRegular : IconChevronRightOutlineRegular, { size: 14 }), t('archived'), h('span', { className: 'wk-n' }, data.archived)),
           showArchive && (archive ?? []).map(room => h(RoomRow, { key: room.id, room, kit, t, active: open === room.id, onOpen }))))
@@ -420,7 +424,7 @@ button.wk-section{cursor:pointer;min-height:36px}
             h('h2', null, title),
             info.status && !info.general && h(Tag, { tone: TAG[info.status] ?? 'neutral' }, t(`status.${info.status}`))),
           !info.general && h('dl', { className: 'wk-facts' },
-            h('dt', null, t('field.assignee')),
+            h('dt', null, t(info.kind === 'room' ? 'field.session' : 'field.assignee')),
             h('dd', null, (() => {
               const others = room.sessions.filter(row => row.id !== room.assignee?.id && row.state !== 'stored')
               if (!room.assignee && others.length === 0) return h('span', { className: 'wk-n' }, t('nobody'))
@@ -457,7 +461,8 @@ button.wk-section{cursor:pointer;min-height:36px}
         h('div', { className: 'wk-dock' },
           info.closed ? h('p', { className: 'wk-note' }, t('closedNote', { date: info.closed, outcome: info.outcome || '' }))
             : !room.canPost ? h('p', { className: 'wk-note' }, t('readOnly'))
-              : h(kit.Composer, {
+              : [info.archived && h('p', { key: 'archived', className: 'wk-note' }, t('archivedNote')), h(kit.Composer, {
+                key: 'composer',
                 value: draft,
                 onChange: value => { setDraft(value); drafts.current.set(id, value) },
                 onSend: send,
@@ -466,7 +471,7 @@ button.wk-section{cursor:pointer;min-height:36px}
                 placeholder: info.general ? t('placeholderGeneral') : t('placeholder', { room: info.number ? `#${info.number}` : title }),
                 sending,
                 error: sendError,
-              })))
+              })]))
     }
 
     function ChatsView({ data, kit, t, open, onOpen, onBack }) {

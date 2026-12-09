@@ -72,7 +72,9 @@ export function createSessions(services) {
 
   const live = (ref, known = []) => state(resolve(ref, known) ?? String(ref)) !== 'stored'
 
+  const archived = () => new Set(services().workspaceRegistry?.archivedSessionIds ?? [])
+
   const running = () => (services().agents?.list?.() ?? []).filter(agent => agent.status === 'running').map(agent => agent.id)
 
-  return { describe, live, resolve, running }
+  return { archived, describe, live, resolve, running }
 }

@@ -54,7 +54,7 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     const snap = await board.snapshot()
     const topic = snap.topics.find(entry => String(entry.title).trim().toLowerCase() === general.toLowerCase()) ?? null
     const show = entry => visible(entry, viewer)
-    return { snap, open: snap.open.filter(show), topic: topic && show(topic) ? topic : null, closed: snap.closed.filter(show), generalVisible: viewer.level === 'all' || topic !== null && show(topic) }
+    return { snap, open: snap.open.filter(show), topic: topic && show(topic) ? topic : null, closed: snap.closed.filter(show), chats: snap.rooms.filter(show), generalVisible: viewer.level === 'all' || topic !== null && show(topic) }
   }
 
   function who(ref, snap) {
@@ -79,33 +79,56 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     })
   }
 
+  function chatCard(row, snap, described, archivedIds) {
+    const { entry, room, unread, mentioned } = row
+    const owner = entry.session ? who(entry.session, snap) : null
+    const info = entry.session ? described.find(item => sameSession(item.ref, entry.session)) : null
+    const named = owner && owner.label !== shortId(entry.session) ? owner.label : null
+    const title = entry.session ? [named, info?.title].filter(Boolean).join(' · ') || shortId(entry.session) : String(entry.name ?? room.title)
+    return {
+      ...room,
+      title,
+      unread,
+      mentioned,
+      archived: entry.session ? archivedIds.has(entry.session) : false,
+      state: info?.state ?? null,
+      last: room.last ? { ...room.last, who: who(room.last.author, snap) } : null,
+    }
+  }
+
   const overview = handle(async (_request, viewer) => {
-    const { snap, open, topic, closed, generalVisible } = await seen(viewer)
+    const { snap, open, topic, closed, chats, generalVisible } = await seen(viewer)
     const since = Date.now() - doneDays * DAY_MS
     const done = closed.filter(entry => boardTime(entry.closed) >= since)
-    const counted = await withCounts(viewer, [...open, ...(topic ? [topic] : [])])
+    const counted = await withCounts(viewer, [...open, ...(topic ? [topic] : []), ...chats])
+    const archivedIds = sessions.archived()
+    const chatRows = counted.filter(row => row.entry.kind === 'room')
+    const shownChats = chatRows.filter(row => !archivedIds.has(row.entry.session) || row.unread > 0)
     const known = snap.agents.map(row => row.session)
     const assignees = [...new Set(open.map(entry => entry.assignee).filter(Boolean))]
-    const described = await sessions.describe(assignees, known)
-    const workers = Object.fromEntries(described.map(row => [row.ref, { ...who(row.ref, snap), state: row.state, title: row.title, id: row.id }]))
+    const described = await sessions.describe([...new Set([...assignees, ...shownChats.map(row => row.entry.session).filter(Boolean)])], known)
+    const workers = Object.fromEntries(described.filter(row => assignees.includes(row.ref)).map(row => [row.ref, { ...who(row.ref, snap), state: row.state, title: row.title, id: row.id }]))
     const card = ({ entry, room, unread, mentioned }) => ({
       ...room,
       unread,
       mentioned,
       last: room.last ? { ...room.last, who: who(room.last.author, snap) } : null,
     })
-    const rooms = counted.filter(row => row.entry !== topic).map(card)
+    const rooms = counted.filter(row => row.entry !== topic && row.entry.kind !== 'room').map(card)
+    const sessionRooms = shownChats.map(row => chatCard(row, snap, described, archivedIds))
     const generalRoom = topic ? card(counted.find(row => row.entry === topic)) : generalVisible ? { id: 'general', kind: 'topic', title: general, count: 0, unread: 0, mentioned: 0, last: null, latest: null, pending: true } : null
+    const byLatest = (a, b) => String(b.latest ?? '').localeCompare(String(a.latest ?? ''))
     return json(200, {
       me: { person: viewer.person, name: viewer.name ?? names[viewer.person] ?? viewer.person, level: viewer.level },
       today: snap.today,
       columns: COLUMNS,
-      rooms: rooms.sort((a, b) => String(b.latest ?? '').localeCompare(String(a.latest ?? ''))),
+      rooms: rooms.sort(byLatest),
+      sessionRooms: sessionRooms.sort(byLatest),
       done: done.map(entry => roomOf(entry, { closed: true })).sort((a, b) => String(b.closed).localeCompare(String(a.closed))),
       general: generalRoom,
-      archived: closed.length,
+      archived: closed.length + chatRows.filter(row => archivedIds.has(row.entry.session)).length,
       workers,
-      mentions: [...rooms, ...(generalRoom ? [generalRoom] : [])].reduce((n, room) => n + room.mentioned, 0),
+      mentions: [...rooms, ...sessionRooms, ...(generalRoom ? [generalRoom] : [])].reduce((n, room) => n + room.mentioned, 0),
       assistant: assistant.name || null,
     })
   })
@@ -118,14 +141,20 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
   })
 
   const archived = handle(async (_request, viewer) => {
-    const { closed } = await seen(viewer)
-    return json(200, { rooms: closed.map(entry => roomOf(entry, { closed: true })).sort((a, b) => String(b.closed).localeCompare(String(a.closed))) })
+    const { snap, closed, chats } = await seen(viewer)
+    const archivedIds = sessions.archived()
+    const gone = chats.filter(entry => archivedIds.has(entry.session))
+    const counted = await withCounts(viewer, gone)
+    const described = await sessions.describe(gone.map(entry => entry.session), snap.agents.map(row => row.session))
+    const closedRooms = closed.map(entry => roomOf(entry, { closed: true })).sort((a, b) => String(b.closed).localeCompare(String(a.closed)))
+    const chatRooms = counted.map(row => chatCard(row, snap, described, archivedIds)).sort((a, b) => String(b.latest ?? '').localeCompare(String(a.latest ?? '')))
+    return json(200, { rooms: [...chatRooms, ...closedRooms] })
   })
 
   async function entryOf(viewer, id) {
     if (typeof id !== 'string' || !ROOM_ID.test(id)) throw fail(400, 'No such room.')
-    const { snap, open, topic, closed, generalVisible } = await seen(viewer)
-    const found = [...open, ...(topic ? [topic] : []), ...closed].find(entry => roomOf(entry).id === id)
+    const { snap, open, topic, closed, chats, generalVisible } = await seen(viewer)
+    const found = [...open, ...(topic ? [topic] : []), ...closed, ...chats].find(entry => roomOf(entry).id === id)
     if (found !== undefined) return { snap, entry: found, closed: closed.includes(found), isGeneral: found === topic }
     if (id === 'general' && topic === null && generalVisible) return { snap, entry: null, closed: false, isGeneral: true }
     throw fail(404, 'No such room, or not one you can see.')
@@ -140,6 +169,10 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
       if (w.kind === 'session') add({ token: w.token, label: w.label, detail: described.find(row => sameSession(row.ref, ref))?.title ?? undefined, state: dot(state(ref)), kind: 'session' })
     }
     if (assistant.ref) add({ token: assistant.ref, label: assistant.name || assistant.ref, kind: 'assistant', aliases: [assistant.name].filter(Boolean) })
+    for (const row of entry?.session ? snap.agents.filter(item => item.parent && sameSession(item.parent, entry.session)) : []) {
+      const token = row.names?.[0] ?? row.short ?? shortId(row.session)
+      add({ token, label: token, detail: row.names?.[0] ? shortId(row.session) : undefined, kind: 'session', aliases: [shortId(row.session)] })
+    }
     const recent = Date.now() - RECENT_AGENT_DAYS * DAY_MS
     for (const row of snap.agents) {
       if (!(boardTime(row.updated) >= recent) || isAssistant(row.session, snap)) continue
@@ -170,12 +203,16 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
       row.final && { kind: 'finished', time: row.final.time, text: row.final.text, session: row },
     ].filter(Boolean)).map(m => ({ ...m, who: who(m.session.ref, snap) }))
     const counted = entry ? (await withCounts(viewer, [entry]))[0] : { read: 0 }
-    const assigned = entry?.assignee ? described.find(row => sameSession(row.ref, entry.assignee)) ?? null : null
+    const isChat = entry?.kind === 'room'
+    const holder = isChat ? entry.session : entry?.assignee
+    const assigned = holder ? described.find(row => sameSession(row.ref, holder)) ?? null : null
     const live = new Set(described.filter(row => row.state !== 'stored').map(row => row.ref))
     const defaults = entry ? recipients({ text: '', entry, people: everyone, live: ref => live.has(ref), assistant: assistantIn(snap).id ?? assistant.ref }) : { reach: assistant.ref ? [assistant.ref] : [] }
     const canPost = !closed && (viewer.level === 'all' || (entry !== null && visible(entry, viewer)))
     return json(200, {
-      room: entry ? { ...roomOf(entry, { closed }), step: entry.step ?? null, for: entry.for ?? null, links: entry.links ?? [], general: isGeneral } : { id: 'general', kind: 'topic', title: general, general: true, count: 0 },
+      room: !entry ? { id: 'general', kind: 'topic', title: general, general: true, count: 0 }
+        : isChat ? { ...chatCard({ entry, room: roomOf(entry), unread: 0, mentioned: 0 }, snap, described, sessions.archived()), step: null, for: null, links: [], general: false }
+          : { ...roomOf(entry, { closed }), step: entry.step ?? null, for: entry.for ?? null, links: entry.links ?? [], general: isGeneral },
       assignee: assigned ? { ...who(assigned.ref, snap), ...assigned, dot: dot(assigned.state) } : null,
       sessions: described.map(row => ({ ...who(row.ref, snap), ...row, dot: dot(row.state) })),
       comments,
@@ -204,7 +241,7 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     const known = snap.agents.map(row => row.session)
     const live = ref => sessions.live(ref, known)
     const plan = recipients({ text, entry, people: everyone, live, assistant: assistantIn(snap).id ?? assistant.ref })
-    const ref = entry.kind === 'topic' ? String(entry.id) : `#${entry.number}`
+    const ref = entry.kind === 'topic' ? String(entry.id) : entry.kind === 'room' ? `@${entry.session ?? entry.name}` : `#${entry.number}`
     try {
       await board.comment(ref, text, viewer.person, plan.extra.map(target => (sessions.resolve(target, known) ?? target)))
     } catch (error) {
@@ -223,8 +260,9 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
   })
 
   const summary = handle(async (_request, viewer) => {
-    const { open, topic } = await seen(viewer)
-    const counted = await withCounts(viewer, [...open, ...(topic ? [topic] : [])])
+    const { open, topic, chats } = await seen(viewer)
+    const archivedIds = sessions.archived()
+    const counted = (await withCounts(viewer, [...open, ...(topic ? [topic] : []), ...chats])).filter(row => row.entry.kind !== 'room' || !archivedIds.has(row.entry.session) || row.unread > 0)
     return json(200, { mentions: counted.reduce((n, row) => n + row.mentioned, 0), unread: counted.reduce((n, row) => n + row.unread, 0) })
   })
 

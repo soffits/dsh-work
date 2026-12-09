@@ -61,6 +61,9 @@
     "loading": "正在加载…",
     "live.title": "正在做",
     "live.empty": "现在没有人在做事。",
-    "live.noIssue": "没有任务"
+    "live.noIssue": "没有任务",
+    "sessionRooms": "会话",
+    "field.session": "会话",
+    "archivedNote": "这个会话已归档。发一条消息会唤醒它，它做完后会再次归档。"
   }
 }
