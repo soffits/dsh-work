@@ -290,8 +290,7 @@ button.wk-section{cursor:pointer;min-height:36px}
         if (!showArchive || archive !== null) return
         call('archived').then(body => setArchive(body.rooms), () => setArchive([]))
       }, [showArchive, archive])
-      const rooms = filter === 'mentions' ? data.rooms.filter(room => room.mentioned > 0) : data.rooms
-      const chats = filter === 'mentions' ? data.sessionRooms.filter(room => room.mentioned > 0) : data.sessionRooms
+      const chats = filter === 'mentions' ? data.chats.filter(room => room.mentioned > 0) : data.chats
       const general = data.general && (filter === 'all' || data.general.mentioned > 0) ? data.general : null
       return h('div', { className: 'wk-list' },
         h('div', { className: 'wk-listTools', role: 'group', 'aria-label': t('filters') },
@@ -300,11 +299,8 @@ button.wk-section{cursor:pointer;min-height:36px}
             data.mentions > 0 && h('span', { className: 'wk-tabCount', 'data-alert': 'true' }, data.mentions))),
         h('div', { className: 'wk-listRows' },
           general && h(RoomRow, { room: general, kit, t, active: open === general.id, onOpen }),
-          rooms.length > 0 && h('div', { className: 'wk-section' }, t('issues'), h('span', { className: 'wk-n' }, rooms.length)),
-          rooms.map(room => h(RoomRow, { key: room.id, room, kit, t, workers: data.workers, active: open === room.id, onOpen })),
-          chats.length > 0 && h('div', { className: 'wk-section' }, t('sessionRooms'), h('span', { className: 'wk-n' }, chats.length)),
-          chats.map(room => h(RoomRow, { key: room.id, room, kit, t, active: open === room.id, onOpen })),
-          filter === 'mentions' && rooms.length === 0 && chats.length === 0 && !general && h('p', { className: 'wk-empty' }, t('empty.mentions')),
+          chats.map(room => h(RoomRow, { key: room.id, room, kit, t, workers: data.workers, active: open === room.id, onOpen })),
+          filter === 'mentions' && chats.length === 0 && !general && h('p', { className: 'wk-empty' }, t('empty.mentions')),
           filter === 'all' && data.archived > 0 && h('button', { type: 'button', className: 'wk-section', 'aria-expanded': showArchive, onClick: () => setShowArchive(value => !value) },
             h(showArchive ? IconChevronDownOutlineRegular : IconChevronRightOutlineRegular, { size: 14 }), t('archived'), h('span', { className: 'wk-n' }, data.archived)),
           showArchive && (archive ?? []).map(room => h(RoomRow, { key: room.id, room, kit, t, active: open === room.id, onOpen }))))

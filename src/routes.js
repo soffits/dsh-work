@@ -67,14 +67,14 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     return { ref: value, kind: 'session', label: agent?.names?.[0] ?? shortId(value), token: agent?.names?.[0] ?? shortId(value), id: agent?.session ?? null }
   }
 
-  async function withCounts(viewer, entries) {
+  async function withCounts(viewer, entries, zone) {
     const current = Object.fromEntries(entries.map(entry => {
       const room = roomOf(entry)
       return [room.id, { count: room.count, first: entry.comments?.[0]?.time ?? entry.created ?? null }]
     }))
     const read = await marks.counts(viewer.person, current)
     return entries.map(entry => {
-      const room = roomOf(entry, { points: viewer.level === 'all' })
+      const room = roomOf(entry, { points: viewer.level === 'all', zone })
       return { entry, room, read: read[room.id] ?? 0, ...unreadOf(entry, read[room.id] ?? 0, viewer.person) }
     })
   }
@@ -100,7 +100,7 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     const { snap, open, topic, closed, chats, generalVisible } = await seen(viewer)
     const since = Date.now() - doneDays * DAY_MS
     const done = closed.filter(entry => boardTime(entry.closed) >= since)
-    const counted = await withCounts(viewer, [...open, ...(topic ? [topic] : []), ...chats])
+    const counted = await withCounts(viewer, [...open, ...(topic ? [topic] : []), ...chats], snap.zone)
     const archivedIds = sessions.archived()
     const chatRows = counted.filter(row => row.entry.kind === 'room')
     const shownChats = chatRows.filter(row => !archivedIds.has(row.entry.session) || row.unread > 0)
@@ -122,9 +122,9 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
       me: { person: viewer.person, name: viewer.name ?? names[viewer.person] ?? viewer.person, level: viewer.level },
       today: snap.today,
       columns: COLUMNS,
-      rooms: rooms.sort(byLatest),
-      sessionRooms: sessionRooms.sort(byLatest),
-      done: done.map(entry => roomOf(entry, { closed: true })).sort((a, b) => String(b.closed).localeCompare(String(a.closed))),
+      rooms: [...rooms].sort(byLatest),
+      chats: [...rooms, ...sessionRooms].sort(byLatest),
+      done: done.map(entry => roomOf(entry, { closed: true, zone: snap.zone })).sort((a, b) => String(b.closed).localeCompare(String(a.closed))),
       general: generalRoom,
       archived: closed.length + chatRows.filter(row => archivedIds.has(row.entry.session)).length,
       workers,
@@ -144,9 +144,9 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     const { snap, closed, chats } = await seen(viewer)
     const archivedIds = sessions.archived()
     const gone = chats.filter(entry => archivedIds.has(entry.session))
-    const counted = await withCounts(viewer, gone)
+    const counted = await withCounts(viewer, gone, snap.zone)
     const described = await sessions.describe(gone.map(entry => entry.session), snap.agents.map(row => row.session))
-    const closedRooms = closed.map(entry => roomOf(entry, { closed: true })).sort((a, b) => String(b.closed).localeCompare(String(a.closed)))
+    const closedRooms = closed.map(entry => roomOf(entry, { closed: true, zone: snap.zone })).sort((a, b) => String(b.closed).localeCompare(String(a.closed)))
     const chatRooms = counted.map(row => chatCard(row, snap, described, archivedIds)).sort((a, b) => String(b.latest ?? '').localeCompare(String(a.latest ?? '')))
     return json(200, { rooms: [...chatRooms, ...closedRooms] })
   })
@@ -202,7 +202,7 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
       row.createdAt && { kind: 'started', time: row.createdAt, session: row },
       row.final && { kind: 'finished', time: row.final.time, text: row.final.text, session: row },
     ].filter(Boolean)).map(m => ({ ...m, who: who(m.session.ref, snap) }))
-    const counted = entry ? (await withCounts(viewer, [entry]))[0] : { read: 0 }
+    const counted = entry ? (await withCounts(viewer, [entry], snap.zone))[0] : { read: 0 }
     const isChat = entry?.kind === 'room'
     const holder = isChat ? entry.session : entry?.assignee
     const assigned = holder ? described.find(row => sameSession(row.ref, holder)) ?? null : null
@@ -211,8 +211,8 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     const canPost = !closed && (viewer.level === 'all' || (entry !== null && visible(entry, viewer)))
     return json(200, {
       room: !entry ? { id: 'general', kind: 'topic', title: general, general: true, count: 0 }
-        : isChat ? { ...chatCard({ entry, room: roomOf(entry), unread: 0, mentioned: 0 }, snap, described, sessions.archived()), step: null, for: null, links: [], general: false }
-          : { ...roomOf(entry, { closed }), step: entry.step ?? null, for: entry.for ?? null, links: entry.links ?? [], general: isGeneral },
+        : isChat ? { ...chatCard({ entry, room: roomOf(entry, { zone: snap.zone }), unread: 0, mentioned: 0 }, snap, described, sessions.archived()), step: null, for: null, links: [], general: false }
+          : { ...roomOf(entry, { closed, zone: snap.zone }), step: entry.step ?? null, for: entry.for ?? null, links: entry.links ?? [], general: isGeneral },
       assignee: assigned ? { ...who(assigned.ref, snap), ...assigned, dot: dot(assigned.state) } : null,
       sessions: described.map(row => ({ ...who(row.ref, snap), ...row, dot: dot(row.state) })),
       comments,
@@ -260,9 +260,9 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
   })
 
   const summary = handle(async (_request, viewer) => {
-    const { open, topic, chats } = await seen(viewer)
+    const { snap, open, topic, chats } = await seen(viewer)
     const archivedIds = sessions.archived()
-    const counted = (await withCounts(viewer, [...open, ...(topic ? [topic] : []), ...chats])).filter(row => row.entry.kind !== 'room' || !archivedIds.has(row.entry.session) || row.unread > 0)
+    const counted = (await withCounts(viewer, [...open, ...(topic ? [topic] : []), ...chats], snap.zone)).filter(row => row.entry.kind !== 'room' || !archivedIds.has(row.entry.session) || row.unread > 0)
     return json(200, { mentions: counted.reduce((n, row) => n + row.mentioned, 0), unread: counted.reduce((n, row) => n + row.unread, 0) })
   })
 

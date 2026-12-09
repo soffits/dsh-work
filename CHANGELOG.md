@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Chats: issue chats and session rooms are one list, newest message first, instead of the session rooms sitting under every issue chat. The two kinds keep their own icons and titles, the "In progress" and "Sessions" headings are gone, and Archived works as before. `/overview` returns the list as `chats` and no longer returns `sessionRooms`.
+- An issue with no comments of its own now takes the time zone of the board's newest comment, so its unzoned stamp no longer reads as "just now" and floats to the top.
+
 ## 0.3.1
 
 - The list showed "just now" for every issue and ordered it wrongly when the server's time zone differed from the board's: a board stamp has no zone, and is now read in the zone of the entry's own comments.

@@ -21,7 +21,6 @@
     "filters": "Show",
     "general": "General",
     "archived": "Archived",
-    "issues": "In progress",
     "back": "Back",
     "status.doing": "Doing",
     "status.needs-owner": "Needs you",
@@ -62,7 +61,6 @@
     "live.title": "Working now",
     "live.empty": "Nobody is working right now.",
     "live.noIssue": "no issue",
-    "sessionRooms": "Sessions",
     "field.session": "Session",
     "archivedNote": "This session is archived. A message wakes it, and it is archived again when it finishes."
   }

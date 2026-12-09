@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { boardZone } from './rooms.js'
 
 const TTL_MS = 5000
 const TIMEOUT_MS = 30000
@@ -78,7 +79,7 @@ export function createBoard({ command, cwd, dir = '', env, run = runCommand }) {
       closed: closed.entries ?? [],
       agents: Array.isArray(agents) ? agents : [],
       rooms: rooms.entries ?? [],
-    }))
+    })).then(snap => ({ ...snap, zone: boardZone([...snap.open, ...snap.topics, ...snap.closed, ...snap.rooms]) }))
     cache = { key, at: Date.now(), value }
     value.catch(() => { if (cache?.value === value) cache = null })
     return value

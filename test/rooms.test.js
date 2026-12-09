@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { members, mentionsIn, recipients, roomOf, unreadOf, visible } from '../src/rooms.js'
+import { boardZone, members, mentionsIn, recipients, roomOf, unreadOf, visible } from '../src/rooms.js'
 import { createSessions, finalOf, firstLine } from '../src/sessions.js'
 
 const A = 'session-9a11fc8c-1111-2222-3333-444455556666'
@@ -111,4 +111,15 @@ test('a board stamp without a zone takes the zone of the entry\'s comments, so i
   const stamped = { ...issue, updated: '2026-11-17 15:12 by x', comments: [{ time: '2026-11-17T15:10:00+08:00', author: A, text: 'ok' }] }
   assert.equal(roomOf(stamped).latest, new Date('2026-11-17T15:12:00+08:00').toISOString())
   assert.equal(roomOf({ ...stamped, comments: [] }).latest, new Date(Date.parse('2026-11-17T15:12')).toISOString())
+})
+
+test('an entry with no comments takes the zone of the newest comment on the board', () => {
+  const quiet = { ...issue, created: '2026-11-17', updated: '2026-11-17 15:12 by x', comments: [] }
+  const entries = [
+    { comments: [{ time: '2026-11-16T09:00:00-05:00', author: A, text: 'old' }] },
+    { comments: [{ time: '2026-11-17T15:10:00+08:00', author: A, text: 'new' }, { time: '2026-11-17 15:11', author: A, text: 'no zone' }] },
+  ]
+  assert.equal(boardZone(entries), '+08:00')
+  assert.equal(boardZone([quiet]), '')
+  assert.equal(roomOf(quiet, { zone: boardZone(entries) }).latest, new Date('2026-11-17T15:12:00+08:00').toISOString())
 })

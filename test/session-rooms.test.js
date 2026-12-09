@@ -15,13 +15,13 @@ const OTHER = 'session-dddddddd-0000-4000-8000-000000000004'
 const room = (session, comments) => ({ id: session, kind: 'room', session, title: session.slice(8, 16), created: '2026-12-01T09:00:00-05:00', comments })
 const said = (time, author, text) => ({ time, author, text })
 
-async function setup({ archived = [], rooms } = {}) {
+async function setup({ archived = [], rooms, open = [] } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'work-rooms-'))
   const posted = []
   const titles = { [INBOX]: 'Fix the inbox', [JOB]: 'Nightly check' }
   const snap = {
     today: '2026-12-09',
-    open: [],
+    open,
     topics: [],
     closed: [],
     agents: [
@@ -63,7 +63,7 @@ test('a session room is titled by the claimed name and the session title, newest
   const { call, cleanup } = await setup()
   try {
     const { body } = await call('/overview')
-    assert.deepEqual(body.sessionRooms.map(row => [row.id, row.title, row.kind]), [
+    assert.deepEqual(body.chats.map(row => [row.id, row.title, row.kind]), [
       [INBOX, 'inbox-ui · Fix the inbox', 'room'],
       [JOB, 'Nightly check', 'room'],
     ])
@@ -73,18 +73,38 @@ test('a session room is titled by the claimed name and the session title, newest
   }
 })
 
+const issue = (number, status, time) => ({ number, title: `Issue ${number}`, status, created: time, updated: time, comments: [said(time, OTHER, `about ${number}`)] })
+
+test('issue chats and session rooms share one list, newest message first', async () => {
+  const open = [issue(7, 'doing', '2026-12-08T09:30:00-05:00'), issue(8, 'waiting', '2026-12-07T09:00:00-05:00'), issue(9, 'needs-owner', '2026-12-08T11:00:00-05:00')]
+  const { call, cleanup } = await setup({ open })
+  try {
+    const { body } = await call('/overview')
+    assert.deepEqual(body.chats.map(row => [row.id, row.kind]), [
+      ['9', 'issue'],
+      [INBOX, 'room'],
+      ['7', 'issue'],
+      [JOB, 'room'],
+      ['8', 'issue'],
+    ])
+    assert.deepEqual(body.rooms.map(row => row.id), ['9', '7', '8'])
+  } finally {
+    await cleanup()
+  }
+})
+
 test('the room of an archived session leaves the list, stays in the archive, and returns when unread', async () => {
   const { call, snap, cleanup } = await setup({ archived: [JOB] })
   try {
     let { body } = await call('/overview')
-    assert.deepEqual(body.sessionRooms.map(row => row.id), [INBOX])
+    assert.deepEqual(body.chats.map(row => row.id), [INBOX])
     assert.equal(body.archived, 1)
     const archive = (await call('/archived')).body.rooms
     assert.deepEqual(archive.map(row => [row.id, row.archived]), [[JOB, true]])
     snap.rooms[1].comments.push(said('2099-01-01T00:00:00Z', OTHER, 'one more thing'))
     body = (await call('/overview')).body
-    assert.deepEqual(body.sessionRooms.map(row => row.id).sort(), [INBOX, JOB].sort())
-    assert.equal(body.sessionRooms.find(row => row.id === JOB).archived, true)
+    assert.deepEqual(body.chats.map(row => row.id).sort(), [INBOX, JOB].sort())
+    assert.equal(body.chats.find(row => row.id === JOB).archived, true)
   } finally {
     await cleanup()
   }
@@ -127,7 +147,7 @@ test('a name nobody holds yet is a room titled by that name', async () => {
   const { call, posted, cleanup } = await setup({ rooms: [pending] })
   try {
     const { body } = await call('/overview')
-    assert.deepEqual(body.sessionRooms.map(row => [row.id, row.title]), [['pending-0123456789', 'reviewer']])
+    assert.deepEqual(body.chats.map(row => [row.id, row.title]), [['pending-0123456789', 'reviewer']])
     await call('/post', { method: 'POST', body: JSON.stringify({ id: 'pending-0123456789', text: 'any news?' }) })
     assert.deepEqual(posted, [['@reviewer', 'any news?', 'owner', []]])
   } finally {
