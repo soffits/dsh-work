@@ -1,6 +1,6 @@
 {
   "name": "@soffits/dsh-work",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "A work page for DeepSeek Harness: the issues of a work board as columns, and each issue and each session as a group chat of its comments and the DSH sessions in it, where people and agents talk and @mention each other.",
   "type": "module",
   "license": "MIT",
@@ -65,7 +65,7 @@
   },
   "engines": {
     "node": ">=22",
-    "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+    "dsh": ">=0.2.2-rc.1 <0.4.0-0"
   },
   "dependencies": {
     "@soffits/dsh-plugin-sdk": "^0.2.0"
