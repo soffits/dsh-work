@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4
+
+- Runs on DSH 0.4 as well: `engines.dsh` now ends below 0.5.0 (it ended below 0.4.0, which made DSH 0.4 refuse the plugin). Checked on 0.4.0-rc.1. Needs @soffits/dsh-plugin-sdk 0.7.0, the first that runs on DSH 0.4.
+- On a narrow phone the marker of the column switcher sits on the chosen column again. The four labels did not fit, which pushed them away from it; the switcher scrolls sideways now.
+
 ## 0.3.3
 
 - Runs on DSH 0.3 as well: `engines.dsh` is now `>=0.2.2-rc.1 <0.4.0-0` (it was `<0.3.0-0`, which made DSH 0.3 refuse the plugin). Checked on DSH 0.3.0-rc.1; nothing else changed, and 0.2.2 keeps working.

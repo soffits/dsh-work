@@ -63,7 +63,8 @@ window.__ModuleLoader__.load({
 .wk-liveIssue{flex:none;padding:0 8px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
 @media (hover:hover){.wk-liveSession:hover,.wk-liveIssue:hover{background:var(--dsw-alias-interactive-bg-hover)}}
 .wk-more{align-self:flex-start}
-.wk-switch{margin-bottom:12px}
+.wk-switch{margin-bottom:12px;overflow-x:auto;scrollbar-width:none}
+.wk-switch>*{width:max-content}
 .wk-chats{flex:1;min-height:0;display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);border-top:.5px solid var(--dsw-alias-border-l2)}
 .wk-list{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:.5px solid var(--dsw-alias-border-l2)}
 .wk-listTools{flex:none;display:flex;gap:8px;padding:10px 12px 6px}
