@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.5
+
+- Subagents show a name again instead of a short session id. Since DSH 0.3 a subagent's brief no longer counts as a person's message, so DSH writes no title for it; the page now reads the description the subagent was started with, and a title a person gave it still wins. Where a session has claimed no board name, its agent name (or else its title) is shown on cards, in chats and in "Working now".
+- "Working now" names the parent session in the tooltip, and on the chip itself when two running sessions have the same title.
+
 ## 0.3.4
 
 - Runs on DSH 0.4 as well: `engines.dsh` now ends below 0.5.0 (it ended below 0.4.0, which made DSH 0.4 refuse the plugin). Checked on 0.4.0-rc.1. Needs @soffits/dsh-plugin-sdk 0.7.0, the first that runs on DSH 0.4.

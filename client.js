@@ -163,7 +163,7 @@ button.wk-section{cursor:pointer;min-height:36px}
 
     function SessionChip({ person, t }) {
       if (!person) return null
-      const title = person.title ? `${person.label} · ${person.title}` : person.label
+      const title = person.title && person.title !== person.label ? `${person.label} · ${person.title}` : person.label
       return h('button', {
         type: 'button', className: 'wk-chip', title: t('openSession', { name: title }), 'aria-label': t('openSession', { name: title }),
         onClick: () => openSession(person.id), disabled: !person.id || !shared.workspace,
@@ -217,9 +217,9 @@ button.wk-section{cursor:pointer;min-height:36px}
             const first = row.issues[0]
             return h('div', { key: row.id, className: 'wk-liveItem', role: 'listitem', 'data-orphan': row.orphan ? 'true' : undefined },
               h('button', {
-                type: 'button', className: 'wk-liveSession', title: t('openSession', { name: `${row.label} · ${row.title}` }),
+                type: 'button', className: 'wk-liveSession', title: t('openSession', { name: [...new Set([row.label, row.title, row.parent].filter(Boolean))].join(' · ') }),
                 onClick: () => openSession(row.id), disabled: !shared.workspace,
-              }, h(StateDot, { state: 'ongoing' }), h('span', null, row.title)),
+              }, h(StateDot, { state: 'ongoing' }), h('span', null, row.ambiguous && row.parent ? `${row.title} · ${row.parent}` : row.title)),
               first
                 ? h('button', {
                   type: 'button', className: 'wk-liveIssue', title: row.issues.map(issue => `#${issue.number} ${issue.title}`).join('\n'),
@@ -442,7 +442,7 @@ button.wk-section{cursor:pointer;min-height:36px}
                 h('span', { className: 'wk-milestone' },
                   h(kit.Icon, { name: m.kind === 'started' ? 'play' : 'circle-check', size: 13 }),
                   h(SessionChip, { person: { ...m.who, ...m.session, dot: m.session.dot }, t }),
-                  h('span', null, m.kind === 'started' ? `${t('started')}${m.session.title ? ` · ${m.session.title}` : ''}` : `${t('finished')}: ${m.text}`)))
+                  h('span', null, m.kind === 'started' ? `${t('started')}${m.session.title && m.session.title !== m.who.label ? ` · ${m.session.title}` : ''}` : `${t('finished')}: ${m.text}`)))
             }
             const c = row.comment
             const author = c.mine ? null : h('button', {

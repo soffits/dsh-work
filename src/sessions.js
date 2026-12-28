@@ -12,6 +12,18 @@ export function titleOf(events) {
   return typeof title === 'string' ? title : (title?.title ?? title?.text ?? null)
 }
 
+function labelOf(events) {
+  const label = events?.findLast?.(event => event?.type === 'subagent/descriptor')?.data?.label
+  return typeof label === 'string' && label.trim() !== '' ? label.trim() : null
+}
+
+export function displayTitle(header, events) {
+  const title = titleOf(events)
+  if (header?.origin !== 'subagent') return title
+  const renamed = events?.findLast?.(event => event?.type === 'session/title')?.data?.source?.kind === 'user'
+  return renamed ? title : (labelOf(events) ?? title)
+}
+
 export function finalOf(events) {
   let answer = null
   let ended = null
@@ -39,6 +51,17 @@ export function createSessions(services) {
     return agent.status === 'running' ? 'running' : 'idle'
   }
 
+  function agentName(id) {
+    const agent = services().agents?.get?.(id)
+    if (agent === undefined) return null
+    try {
+      const { self, parent } = services().subagents?.namesOf?.(agent) ?? {}
+      return parent === undefined || !self || self === id ? null : self
+    } catch {
+      return null
+    }
+  }
+
   async function observe(id, use) {
     let observation
     try {
@@ -54,7 +77,7 @@ export function createSessions(services) {
   const readOf = (observation, now, withFinal) => {
     const head = observation.header
     return {
-      title: titleOf(observation.events),
+      title: displayTitle(head, observation.events),
       createdAt: Number.isFinite(head?.createdAt) ? new Date(head.createdAt).toISOString() : null,
       parent: head?.parentSession ?? null,
       final: withFinal && now !== 'running' ? finalOf(observation.events) : null,
@@ -66,7 +89,7 @@ export function createSessions(services) {
       const id = resolve(ref, known) ?? String(ref)
       const now = state(id)
       const read = (await observe(id, observation => readOf(observation, now, withFinal))) ?? { title: null, createdAt: null, parent: null, final: null }
-      return { ref: String(ref), id, ...read, state: now }
+      return { ref: String(ref), id, name: agentName(id), ...read, state: now }
     }))
   }
 
