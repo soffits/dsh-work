@@ -72,6 +72,10 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     return { ...person, label: sessionName(person, described.find(row => sameSession(row.ref, ref))) }
   }
 
+  const unnamedAuthors = (rows, snap) => rows
+    .map(row => row.room.last?.author)
+    .filter(ref => ref && who(ref, snap).kind === 'session' && who(ref, snap).label === shortId(ref))
+
   async function withCounts(viewer, entries, zone) {
     const current = Object.fromEntries(entries.map(entry => {
       const room = roomOf(entry)
@@ -88,8 +92,8 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     const { entry, room, unread, mentioned } = row
     const owner = entry.session ? who(entry.session, snap) : null
     const info = entry.session ? described.find(item => sameSession(item.ref, entry.session)) : null
-    const named = owner && owner.label !== shortId(entry.session) ? owner.label : null
-    const title = entry.session ? [named, info?.title].filter(Boolean).join(' · ') || shortId(entry.session) : String(entry.name ?? room.title)
+    const claimed = owner && owner.label !== shortId(entry.session) ? owner.label : null
+    const title = entry.session ? [claimed, info?.title].filter(Boolean).join(' · ') || shortId(entry.session) : String(entry.name ?? room.title)
     return {
       ...room,
       title,
@@ -97,7 +101,7 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
       mentioned,
       archived: entry.session ? archivedIds.has(entry.session) : false,
       state: info?.state ?? null,
-      last: room.last ? { ...room.last, who: who(room.last.author, snap) } : null,
+      last: room.last ? { ...room.last, who: named(room.last.author, snap, described) } : null,
     }
   }
 
@@ -111,13 +115,13 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     const shownChats = chatRows.filter(row => !archivedIds.has(row.entry.session) || row.unread > 0)
     const known = snap.agents.map(row => row.session)
     const assignees = [...new Set(open.map(entry => entry.assignee).filter(Boolean))]
-    const described = await sessions.describe([...new Set([...assignees, ...shownChats.map(row => row.entry.session).filter(Boolean)])], known)
+    const described = await sessions.describe([...new Set([...assignees, ...shownChats.map(row => row.entry.session).filter(Boolean), ...unnamedAuthors([...counted.filter(row => row.entry.kind !== 'room'), ...shownChats], snap)])], known)
     const workers = Object.fromEntries(described.filter(row => assignees.includes(row.ref)).map(row => [row.ref, { ...named(row.ref, snap, described), state: row.state, title: row.title, id: row.id }]))
     const card = ({ entry, room, unread, mentioned }) => ({
       ...room,
       unread,
       mentioned,
-      last: room.last ? { ...room.last, who: who(room.last.author, snap) } : null,
+      last: room.last ? { ...room.last, who: named(room.last.author, snap, described) } : null,
     })
     const rooms = counted.filter(row => row.entry !== topic && row.entry.kind !== 'room').map(card)
     const sessionRooms = shownChats.map(row => chatCard(row, snap, described, archivedIds))
@@ -153,7 +157,7 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     const archivedIds = sessions.archived()
     const gone = chats.filter(entry => archivedIds.has(entry.session))
     const counted = await withCounts(viewer, gone, snap.zone)
-    const described = await sessions.describe(gone.map(entry => entry.session), snap.agents.map(row => row.session))
+    const described = await sessions.describe([...new Set([...gone.map(entry => entry.session), ...unnamedAuthors(counted, snap)])], snap.agents.map(row => row.session))
     const closedRooms = closed.map(entry => roomOf(entry, { closed: true, zone: snap.zone })).sort((a, b) => String(b.closed).localeCompare(String(a.closed)))
     const chatRooms = counted.map(row => chatCard(row, snap, described, archivedIds)).sort((a, b) => String(b.latest ?? '').localeCompare(String(a.latest ?? '')))
     return json(200, { rooms: [...chatRooms, ...closedRooms] })

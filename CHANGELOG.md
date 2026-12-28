@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.6
+
+- The "last message" line on cards and in the chat list names its author the same way as the rest of the page, instead of showing a short session id for a session that has claimed no board name.
+
 ## 0.3.5
 
 - Subagents show a name again instead of a short session id. Since DSH 0.3 a subagent's brief no longer counts as a person's message, so DSH writes no title for it; the page now reads the description the subagent was started with, and a title a person gave it still wins. Where a session has claimed no board name, its agent name (or else its title) is shown on cards, in chats and in "Working now".
