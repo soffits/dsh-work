@@ -74,22 +74,43 @@ export function createSessions(services) {
     }
   }
 
-  const readOf = (observation, now, withFinal) => {
+  const readOf = observation => {
     const head = observation.header
     return {
       title: displayTitle(head, observation.events),
       createdAt: Number.isFinite(head?.createdAt) ? new Date(head.createdAt).toISOString() : null,
       parent: head?.parentSession ?? null,
-      final: withFinal && now !== 'running' ? finalOf(observation.events) : null,
+      final: finalOf(observation.events),
     }
+  }
+
+  const stored = new Map()
+
+  async function revisionOf(id) {
+    try {
+      return (await services().sessionPersistence?.stat?.(id))?.revision
+    } catch {
+      return undefined
+    }
+  }
+
+  async function readStored(id) {
+    const revision = await revisionOf(id)
+    if (revision === undefined) return observe(id, readOf)
+    const kept = stored.get(id)
+    if (kept?.revision === revision) return kept.read
+    const read = observe(id, readOf)
+    stored.set(id, { revision, read })
+    if (await read === null && stored.get(id)?.read === read) stored.delete(id)
+    return read
   }
 
   async function describe(refs, known = [], { finals: withFinal = false } = {}) {
     return Promise.all(refs.map(async ref => {
       const id = resolve(ref, known) ?? String(ref)
       const now = state(id)
-      const read = (await observe(id, observation => readOf(observation, now, withFinal))) ?? { title: null, createdAt: null, parent: null, final: null }
-      return { ref: String(ref), id, name: agentName(id), ...read, state: now }
+      const read = (await (now === 'stored' ? readStored(id) : observe(id, readOf))) ?? { title: null, createdAt: null, parent: null, final: null }
+      return { ref: String(ref), id, name: agentName(id), ...read, final: withFinal && now !== 'running' ? read.final : null, state: now }
     }))
   }
 

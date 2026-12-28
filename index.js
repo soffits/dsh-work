@@ -58,7 +58,7 @@ export function apply(ctx, config) {
   const env = { ...process.env, PATH: [process.env.PATH, join(home, '.local', 'bin')].filter(Boolean).join(delimiter) }
   const board = createBoard({ command, cwd: config.cwd ? absolute(config.cwd) : '', dir: config.boardDir ? absolute(config.boardDir) : '', env })
   const marks = createMarks(absolute(config.dataDir || '~/.dsh/work'))
-  const sessions = createSessions(() => ({ sessionQuery: ctx.get('sessionQuery'), agents: ctx.get('agents'), subagents: ctx.get('subagents'), workspaceRegistry: ctx.get('workspaceRegistry') }))
+  const sessions = createSessions(() => ({ sessionQuery: ctx.get('sessionQuery'), agents: ctx.get('agents'), sessionPersistence: ctx.get('sessionPersistence'), subagents: ctx.get('subagents'), workspaceRegistry: ctx.get('workspaceRegistry') }))
   const people = createPeople({ people: config.people ?? {}, peopleFile: config.peopleFile ? absolute(config.peopleFile) : '', peopleKey: config.peopleKey ?? '' }, { warn })
   const changes = createChanges({ boardSignature: () => board.signature(), marksPath: marks.path })
   const streams = createEventStreams()
