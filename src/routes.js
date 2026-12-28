@@ -1,6 +1,6 @@
 import { viewerOf } from './access.js'
 import { liveRows } from './live.js'
-import { COLUMNS, boardTime, members, mentions, mentionsIn, recipients, roomOf, sameSession, shortId, unreadOf, visible } from './rooms.js'
+import { COLUMNS, boardTime, members, mentions, mentionsIn, recipients, roomOf, sameSession, sessionName, shortId, unreadOf, visible } from './rooms.js'
 
 export const PREFIX = '/api/work'
 const MAX_BODY = 32 * 1024
@@ -67,6 +67,11 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     return { ref: value, kind: 'session', label: agent?.names?.[0] ?? shortId(value), token: agent?.names?.[0] ?? shortId(value), id: agent?.session ?? null }
   }
 
+  function named(ref, snap, described) {
+    const person = who(ref, snap)
+    return { ...person, label: sessionName(person, described.find(row => sameSession(row.ref, ref))) }
+  }
+
   async function withCounts(viewer, entries, zone) {
     const current = Object.fromEntries(entries.map(entry => {
       const room = roomOf(entry)
@@ -107,7 +112,7 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     const known = snap.agents.map(row => row.session)
     const assignees = [...new Set(open.map(entry => entry.assignee).filter(Boolean))]
     const described = await sessions.describe([...new Set([...assignees, ...shownChats.map(row => row.entry.session).filter(Boolean)])], known)
-    const workers = Object.fromEntries(described.filter(row => assignees.includes(row.ref)).map(row => [row.ref, { ...who(row.ref, snap), state: row.state, title: row.title, id: row.id }]))
+    const workers = Object.fromEntries(described.filter(row => assignees.includes(row.ref)).map(row => [row.ref, { ...named(row.ref, snap, described), state: row.state, title: row.title, id: row.id }]))
     const card = ({ entry, room, unread, mentioned }) => ({
       ...room,
       unread,
@@ -137,7 +142,10 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
     if (viewer.level !== 'all') return json(200, { sessions: [] })
     const { snap, open } = await seen(viewer)
     const described = await sessions.describe(sessions.running(), snap.agents.map(row => row.session))
-    return json(200, { sessions: liveRows({ sessions: described, open, who: ref => who(ref, snap) }) })
+    const running = new Set(described.map(row => row.id))
+    const above = [...new Set(described.map(row => row.parent).filter(id => id && !running.has(id)))]
+    const parents = [...described, ...await sessions.describe(above, above)]
+    return json(200, { sessions: liveRows({ sessions: described, parents, open, who: ref => who(ref, snap) }) })
   })
 
   const archived = handle(async (_request, viewer) => {
@@ -194,14 +202,14 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
       i,
       time: comment.time,
       text: String(comment.text ?? ''),
-      who: who(comment.author, snap),
+      who: named(comment.author, snap, described),
       mine: String(comment.author).toLowerCase() === viewer.person,
       me: mentions(comment, viewer.person),
     }))
     const milestones = described.flatMap(row => [
       row.createdAt && { kind: 'started', time: row.createdAt, session: row },
       row.final && { kind: 'finished', time: row.final.time, text: row.final.text, session: row },
-    ].filter(Boolean)).map(m => ({ ...m, who: who(m.session.ref, snap) }))
+    ].filter(Boolean)).map(m => ({ ...m, who: named(m.session.ref, snap, described) }))
     const counted = entry ? (await withCounts(viewer, [entry], snap.zone))[0] : { read: 0 }
     const isChat = entry?.kind === 'room'
     const holder = isChat ? entry.session : entry?.assignee
@@ -213,14 +221,14 @@ export function createRoutes({ board, sessions, marks, people, identity, setting
       room: !entry ? { id: 'general', kind: 'topic', title: general, general: true, count: 0 }
         : isChat ? { ...chatCard({ entry, room: roomOf(entry, { zone: snap.zone }), unread: 0, mentioned: 0 }, snap, described, sessions.archived()), step: null, for: null, links: [], general: false }
           : { ...roomOf(entry, { closed, zone: snap.zone }), step: entry.step ?? null, for: entry.for ?? null, links: entry.links ?? [], general: isGeneral },
-      assignee: assigned ? { ...who(assigned.ref, snap), ...assigned, dot: dot(assigned.state) } : null,
-      sessions: described.map(row => ({ ...who(row.ref, snap), ...row, dot: dot(row.state) })),
+      assignee: assigned ? { ...named(assigned.ref, snap, described), ...assigned, dot: dot(assigned.state) } : null,
+      sessions: described.map(row => ({ ...named(row.ref, snap, described), ...row, dot: dot(row.state) })),
       comments,
       milestones,
       read: counted.read,
       canPost,
       candidates: canPost ? candidates(entry, snap, viewer, described) : [],
-      defaultTo: defaults.reach.map(ref => who(ref, snap)),
+      defaultTo: defaults.reach.map(ref => named(ref, snap, described)),
     })
   })
 

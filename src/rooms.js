@@ -32,6 +32,11 @@ export function members(entry, people = new Set()) {
   return out
 }
 
+export function sessionName(person, session) {
+  if (person.kind !== 'session' || person.label !== shortId(person.ref)) return person.label
+  return session?.name || session?.title || person.label
+}
+
 export function sameSession(a, b) {
   const x = shortId(a).toLowerCase()
   const y = shortId(b).toLowerCase()

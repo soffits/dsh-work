@@ -2,13 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { liveRows } from '../src/live.js'
 import { createChanges } from '../src/changes.js'
-import { createSessions } from '../src/sessions.js'
+import { createSessions, displayTitle } from '../src/sessions.js'
 
 const MAIN = 'session-aaaaaaaa-0000-4000-8000-000000000001'
 const HELPER = 'session-bbbbbbbb-0000-4000-8000-000000000002'
 const LOOSE = 'session-cccccccc-0000-4000-8000-000000000003'
 const names = { [MAIN]: 'Kit', [HELPER]: 'helper', [LOOSE]: 'cccccccc' }
-const who = ref => ({ label: names[ref] ?? ref })
+const who = ref => ({ ref, kind: 'session', label: names[ref] ?? ref })
 
 test('live rows: a session holding issues shows them, a child holding none is flagged, a main session is not', () => {
   const rows = liveRows({
@@ -32,6 +32,47 @@ test('live rows: a session holding issues shows them, a child holding none is fl
   assert.deepEqual(rows[0].issues, [{ number: 9, title: 'First' }, { number: 14, title: 'Second' }])
   assert.equal(rows[1].child, false)
   assert.equal(rows[2].child, true)
+})
+
+test('a child without a claimed name shows its agent name, and same-titled children are told apart by their parent', () => {
+  const kids = ['dddddddd-0000-4000-8000-000000000004', 'eeeeeeee-0000-4000-8000-000000000005']
+  const rows = liveRows({
+    sessions: [
+      { id: kids[0], name: 'checker', title: 'Check the logs', parent: MAIN },
+      { id: kids[1], name: null, title: 'Check the logs', parent: HELPER },
+      { id: LOOSE, name: 'runner', title: null, parent: MAIN },
+    ],
+    parents: [{ id: MAIN, title: 'Weekly review' }, { id: HELPER, title: null }],
+    open: [],
+    who: ref => ({ ref, kind: 'session', label: names[ref] ?? ref.slice(0, 8) }),
+  })
+  assert.deepEqual(rows.map(row => [row.label, row.title, row.parent, row.ambiguous]), [
+    ['checker', 'Check the logs', 'Weekly review', true],
+    ['Check the logs', 'Check the logs', 'helper', true],
+    ['runner', 'runner', 'Weekly review', false],
+  ])
+})
+
+test('a child is titled by the description it was started with, unless a person renamed it', () => {
+  const child = { origin: 'subagent' }
+  const started = { type: 'subagent/descriptor', data: { version: 3, label: 'Fix the player' } }
+  const titled = (title, kind) => ({ type: 'session/title', data: { title, source: { kind } } })
+  assert.equal(displayTitle(child, [started]), 'Fix the player')
+  assert.equal(displayTitle(child, [started, titled('go on', 'fallback')]), 'Fix the player')
+  assert.equal(displayTitle(child, [started, titled('Player, again', 'user')]), 'Player, again')
+  assert.equal(displayTitle(child, [titled('First line of the brief', 'fallback')]), 'First line of the brief')
+  assert.equal(displayTitle({}, [started, titled('A side chat', 'fallback')]), 'A side chat')
+  assert.equal(displayTitle(child, []), null)
+})
+
+test('a live child carries its agent name; a root, an unnamed child and an older DSH do not', async () => {
+  const live = { kid: { self: 'checker', parent: 'lead' }, root: { self: 'lead' }, old: { self: 'old', parent: 'lead' } }
+  const agents = new Map(Object.keys(live).map(id => [id, { id, status: 'running' }]))
+  const subagents = { namesOf: agent => live[agent.id] }
+  const read = async services => (await createSessions(() => services).describe(['kid', 'root', 'old', 'gone'])).map(row => row.name)
+  assert.deepEqual(await read({ agents, subagents }), ['checker', null, null, null])
+  assert.deepEqual(await read({ agents }), [null, null, null, null])
+  assert.deepEqual(await read({ agents, subagents: { namesOf: () => { throw new Error('gone') } } }), [null, null, null, null])
 })
 
 test('running sessions are the live agents with a turn open, children included', () => {
