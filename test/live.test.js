@@ -75,6 +75,35 @@ test('a live child carries its agent name; a root, an unnamed child and an older
   assert.deepEqual(await read({ agents, subagents: { namesOf: () => { throw new Error('gone') } } }), [null, null, null, null])
 })
 
+test('a stored session is read once per revision, a live one every time, and a failed read is tried again', async () => {
+  let reads = 0
+  let revision = 'r1'
+  let broken = false
+  const agents = new Map()
+  const sessions = createSessions(() => ({
+    agents,
+    sessionPersistence: { stat: async () => ({ revision }) },
+    sessionQuery: { observeSession: async () => {
+      reads += 1
+      if (broken) throw new Error('unreadable')
+      return { header: {}, events: [{ type: 'session/title', data: { title: `Read ${reads}` } }] }
+    } },
+  }))
+  const title = async () => (await sessions.describe(['kid']))[0].title
+  assert.deepEqual(await Promise.all([title(), title()]), ['Read 1', 'Read 1'])
+  assert.equal(await title(), 'Read 1')
+  revision = 'r2'
+  assert.equal(await title(), 'Read 2')
+  agents.set('kid', { id: 'kid', status: 'idle' })
+  assert.deepEqual([await title(), await title()], ['Read 3', 'Read 4'])
+  agents.clear()
+  revision = 'r3'
+  broken = true
+  assert.equal(await title(), null)
+  broken = false
+  assert.equal(await title(), 'Read 6')
+})
+
 test('running sessions are the live agents with a turn open, children included', () => {
   const agents = { list: () => [{ id: 'a', status: 'running' }, { id: 'b', status: 'idle' }, { id: 'c', status: 'running' }] }
   assert.deepEqual(createSessions(() => ({ agents })).running(), ['a', 'c'])

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.7
+
+- The page opens quickly again: 0.3.6 read the whole log of every last-message author on each refresh. A stored session's log is now read once and again only when it changes.
+
 ## 0.3.6
 
 - The "last message" line on cards and in the chat list names its author the same way as the rest of the page, instead of showing a short session id for a session that has claimed no board name.
