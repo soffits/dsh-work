@@ -75,6 +75,20 @@ test('a session room is titled by the claimed name and the session title, newest
 
 const issue = (number, status, time) => ({ number, title: `Issue ${number}`, status, created: time, updated: time, comments: [said(time, OTHER, `about ${number}`)] })
 
+test('the last message names an author without a board name by its session title, in the list and in the archive', async () => {
+  const last = said('2026-12-08T11:00:00-05:00', JOB, 'it ran')
+  for (const archived of [[], [INBOX]]) {
+    const { call, cleanup } = await setup({ archived, rooms: [room(INBOX, [last])] })
+    try {
+      const { body } = await call(archived.length ? '/archived' : '/overview')
+      const row = (body.chats ?? body.rooms).find(item => item.id === INBOX)
+      assert.equal(row.last.who.label, 'Nightly check')
+    } finally {
+      await cleanup()
+    }
+  }
+})
+
 test('issue chats and session rooms share one list, newest message first', async () => {
   const open = [issue(7, 'doing', '2026-12-08T09:30:00-05:00'), issue(8, 'waiting', '2026-12-07T09:00:00-05:00'), issue(9, 'needs-owner', '2026-12-08T11:00:00-05:00')]
   const { call, cleanup } = await setup({ open })
