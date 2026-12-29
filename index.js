@@ -6,6 +6,7 @@ import { createEventStreams, createPeople, expandHome, personKey, readLocales, t
 import { LEVELS } from './src/access.js'
 import { createBoard } from './src/board.js'
 import { createChanges } from './src/changes.js'
+import { createMainSession } from './src/main-session.js'
 import { createMarks } from './src/marks.js'
 import { createRoutes } from './src/routes.js'
 import { createSessions } from './src/sessions.js'
@@ -36,10 +37,10 @@ export const Config = z.object({
     .description('The person id comments are written as when no mapping is configured (a DSH only its owner uses).'),
   names: z.dict(z.string()).default({})
     .description('Person id → the name shown for them. Also the people a message can mention.'),
-  assistant: z.string().default('')
-    .description('The assistant\'s main session, as the board name it claims (`kith board whoami --name <name>`) or a session id. It gets every message a person posts here; a later main session takes over by claiming the name.'),
   assistantName: z.string().default('')
-    .description('The name the assistant shows as, in comments and the @ list.'),
+    .description('The name the assistant shows as in the @ list. A message that names it, or that would reach nobody else, goes to the main session (mainSession).'),
+  mainSession: z.array(z.string()).default([])
+    .description('A command, as an argument list, that says which session a person talks to: it gets the person id as its last argument and prints a JSON list of rows with a `session` id, newest first. The first one that is not archived is their main session. Empty: a message that reaches nobody is only recorded.'),
   general: z.string().default('general')
     .description('The title of the board topic that is the standing chat (made by its first message).'),
   doneDays: z.natural().min(1).max(60).default(7)
@@ -54,25 +55,28 @@ export function apply(ctx, config) {
     return isAbsolute(expanded) ? expanded : resolve(expanded)
   }
   const warn = message => logger.warn(message)
-  const command = (config.command?.length ? config.command : ['kith', 'board']).map((part, i) => (i === 0 && part.startsWith('~/') ? absolute(part) : part))
+  const argv = parts => parts.map((part, i) => (i === 0 && part.startsWith('~/') ? absolute(part) : part))
+  const command = argv(config.command?.length ? config.command : ['kith', 'board'])
+  const cwd = config.cwd ? absolute(config.cwd) : ''
   const env = { ...process.env, PATH: [process.env.PATH, join(home, '.local', 'bin')].filter(Boolean).join(delimiter) }
-  const board = createBoard({ command, cwd: config.cwd ? absolute(config.cwd) : '', dir: config.boardDir ? absolute(config.boardDir) : '', env })
+  const board = createBoard({ command, cwd, dir: config.boardDir ? absolute(config.boardDir) : '', env })
   const marks = createMarks(absolute(config.dataDir || '~/.dsh/work'))
   const sessions = createSessions(() => ({ sessionQuery: ctx.get('sessionQuery'), agents: ctx.get('agents'), sessionPersistence: ctx.get('sessionPersistence'), subagents: ctx.get('subagents'), workspaceRegistry: ctx.get('workspaceRegistry') }))
+  const mainSession = createMainSession({ command: argv(config.mainSession ?? []), cwd, env, archived: sessions.archived, warn })
   const people = createPeople({ people: config.people ?? {}, peopleFile: config.peopleFile ? absolute(config.peopleFile) : '', peopleKey: config.peopleKey ?? '' }, { warn })
   const changes = createChanges({ boardSignature: () => board.signature(), marksPath: marks.path })
   const streams = createEventStreams()
   const localeDir = fileURLToPath(new URL('./locale/', import.meta.url))
   const lower = map => Object.fromEntries(Object.entries(map ?? {}).map(([key, value]) => [personKey(key), value]))
   const routes = createRoutes({
-    board, sessions, marks, people, changes, streams,
+    board, sessions, mainSession, marks, people, changes, streams,
     identity: () => ctx.get('requestIdentity'),
     strings: () => readLocales(localeDir, { warn }).then(tables),
     settings: {
       access: lower(config.access),
       owner: personKey(config.owner || 'owner'),
       names: lower(config.names),
-      assistant: { ref: config.assistant ?? '', name: config.assistantName ?? '' },
+      assistant: config.assistantName ?? '',
       general: config.general || 'general',
       doneDays: config.doneDays ?? 7,
     },

@@ -62,6 +62,21 @@
     "live.empty": "Nobody is working right now.",
     "live.noIssue": "no issue",
     "field.session": "Session",
-    "archivedNote": "This session is archived. A message wakes it, and it is archived again when it finishes."
+    "filter.topics": "Discussions",
+    "field.participants": "In it",
+    "canvas": "Where it stands",
+    "copy": "Copy",
+    "copied": "Copied",
+    "target.skipped": "{names} is archived, so it is left out.",
+    "target.fallback": "Nobody here is around, so it goes to {name}.",
+    "target.nobody": "Nobody gets this right now; it is only kept here. @ someone to reach them.",
+    "target.archived": "Archived: {names}. Your message wakes it, and it is archived again when it finishes.",
+    "target.finished": "Not working any more: {names}. Your message starts it again.",
+    "sent.delivered": "Delivered to {names}",
+    "sent.queued": "Waiting in line for {names}",
+    "sent.waiting": "Nobody is called {names} yet; it waits for whoever takes that name.",
+    "sent.failed": "Not delivered to {name}: {detail}",
+    "sent.nobody": "Kept here; no session was told.",
+    "sent.unknown": "Sent. The board did not say whom it reached."
   }
 }

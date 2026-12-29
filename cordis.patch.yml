@@ -3,4 +3,3 @@
       name: '@soffits/dsh-work'
       config:
         command: [kith, board]
-        assistant: assistant

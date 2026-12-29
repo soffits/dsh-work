@@ -10,5 +10,5 @@ test('the bundle layer inserts the work row with config the schema takes', async
   const row = layer[0].insert[0]
   assert.equal(row.id, 'work')
   const { Config } = await import('../index.js')
-  assert.deepEqual(Config(row.config).assistant, 'assistant')
+  assert.deepEqual(Config(row.config).command, ['kith', 'board'])
 })

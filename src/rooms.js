@@ -22,15 +22,7 @@ export function boardTime(value, zone = '') {
 
 export const roomId = entry => (entry.number !== undefined && entry.number !== null && entry.number !== '' && entry.kind !== 'topic' && entry.kind !== 'room' ? String(entry.number) : String(entry.id))
 
-export function members(entry, people = new Set()) {
-  const out = []
-  for (const who of [entry.assignee, entry.session, ...(entry.comments ?? []).map(c => c.author)]) {
-    const value = String(who ?? '').trim()
-    if (value === '' || people.has(value.toLowerCase()) || out.some(id => sameSession(id, value))) continue
-    out.push(value)
-  }
-  return out
-}
+export const participants = entry => (Array.isArray(entry?.participants) ? entry.participants.map(String) : [])
 
 export function sessionName(person, session) {
   if (person.kind !== 'session' || person.label !== shortId(person.ref)) return person.label
@@ -56,7 +48,7 @@ export function roomOf(entry, { closed = false, points = false, zone: fallback =
   const latest = times.length > 0 ? Math.max(...times) : NaN
   return {
     id: roomId(entry),
-    number: entry.kind === 'topic' ? null : Number(entry.number) || null,
+    number: Number(entry.number) || null,
     kind: KINDS.includes(entry.kind) ? entry.kind : 'issue',
     title: String(entry.title ?? ''),
     status: closed ? 'closed' : String(entry.status ?? ''),
@@ -89,30 +81,24 @@ export function unreadOf(entry, read, person) {
   return { unread, mentioned }
 }
 
-export function recipients({ text, entry, people = new Set(), live = () => false, assistant = '' }) {
+const NOBODY = { to: [], people: [], skipped: [], fallback: false }
+
+function defaultRecipients(entry, { archived, live, main }) {
+  const assignee = entry?.assignee ? String(entry.assignee) : null
+  const skipped = assignee && archived(assignee) ? [assignee] : []
+  const holder = assignee && skipped.length === 0 ? [assignee] : []
+  const to = holder.length > 0 ? holder : participants(entry).filter(id => live(id) && !archived(id))
+  if (to.length > 0) return { ...NOBODY, to, skipped }
+  return { ...NOBODY, to: main ? [main] : [], skipped, fallback: Boolean(main) }
+}
+
+export function recipients({ text, entry, people = new Set(), assistant = '', main = null, archived = () => false, live = () => false }) {
+  const alias = assistant.toLowerCase()
   const named = mentionsIn(text)
-  const all = members(entry, people)
-  if (entry.kind === 'room') {
-    const reach = named.includes('all') ? all : [entry.session ?? entry.name, ...named.filter(name => !people.has(name))]
-    return { reach, extra: [], people: named.filter(name => people.has(name)) }
-  }
-  let reach
-  let extra
-  if (named.includes('all')) {
-    reach = all
-    extra = []
-  } else if (named.length > 0) {
-    reach = named.filter(name => !people.has(name))
-    extra = []
-  } else {
-    reach = all.filter((id, i) => (entry.assignee && sameSession(id, entry.assignee)) || (i >= 0 && live(id)))
-    extra = [...reach]
-  }
-  if (assistant && !reach.some(id => sameSession(id, assistant))) {
-    reach = [...reach, assistant]
-    extra = [...extra, assistant]
-  }
-  return { reach, extra, people: named.filter(name => people.has(name)) }
+  const asked = alias !== '' && named.includes(alias)
+  const plan = { ...NOBODY, to: asked && main ? [main] : [], people: named.filter(name => people.has(name) && name !== alias) }
+  if (named.length > 0 || entry?.kind === 'room') return plan
+  return defaultRecipients(entry, { archived, live, main })
 }
 
 export function visible(entry, viewer) {

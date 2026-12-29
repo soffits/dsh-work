@@ -12,7 +12,7 @@ test('the strings route serves the words on disk now, uncached', async () => {
     await writeFile(join(dir, 'en.json'), JSON.stringify({ ui: { 'live.title': 'Working now' } }))
     const routes = createRoutes({
       board: {}, sessions: {}, marks: {}, people: {}, changes: {}, identity: () => null,
-      settings: { access: {}, owner: 'owner', names: {}, assistant: {}, general: 'general', doneDays: 7 },
+      settings: { access: {}, owner: 'owner', names: {}, assistant: '', general: 'general', doneDays: 7 },
       strings: () => readLocales(dir).then(tables),
     })
     const route = routes.find(r => r.path === `${PREFIX}/strings`)

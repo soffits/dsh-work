@@ -62,6 +62,21 @@
     "live.empty": "Personne ne travaille en ce moment.",
     "live.noIssue": "sans ticket",
     "field.session": "Session",
-    "archivedNote": "Cette session est archivée. Un message la réveille, puis elle est archivée de nouveau quand elle a fini."
+    "filter.topics": "Discussions",
+    "field.participants": "Y participent",
+    "canvas": "Où on en est",
+    "copy": "Copier",
+    "copied": "Copié",
+    "target.skipped": "{names} est archivé et ne reçoit donc pas ce message.",
+    "target.fallback": "Personne ici n’est disponible, le message va donc à {name}.",
+    "target.nobody": "Personne ne le reçoit pour l’instant ; il est seulement gardé ici. Mentionnez quelqu’un avec @ pour le joindre.",
+    "target.archived": "Archivé : {names}. Votre message le réveille, puis il est archivé de nouveau quand il a fini.",
+    "target.finished": "Ne travaille plus : {names}. Votre message le relance.",
+    "sent.delivered": "Remis à {names}",
+    "sent.queued": "En file d’attente pour {names}",
+    "sent.waiting": "Personne ne s’appelle encore {names} ; le message attend qui prendra ce nom.",
+    "sent.failed": "Non remis à {name} : {detail}",
+    "sent.nobody": "Gardé ici ; aucune session n’a été prévenue.",
+    "sent.unknown": "Envoyé. Le tableau n’a pas dit qui l’a reçu."
   }
 }

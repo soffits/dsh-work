@@ -1,6 +1,6 @@
 # What the page is made of
 
-DSH's own pieces first: `Button`, `Pill` (list filters), `Tag` (status and labels), `StateDot` (session state), `SegmentedTabs` (Board / Chats), `SegmentedControl` (one column at a time on a phone) and the chevron and check icons. Every colour is a `--dsw-alias-*` token.
+DSH's own pieces first: `Button`, `Pill` (list filters), `Tag` (status and labels), `StateDot` (session state), `MarkdownText` (a topic's notes), `SegmentedTabs` (Board / Chats), `SegmentedControl` (one column at a time on a phone) and the chevron and check icons. Every colour is a `--dsw-alias-*` token.
 
 From [@soffits/dsh-plugin-sdk](https://github.com/soffits/dsh-ui-kit) 0.3: `ChatBubble`, `ChatDivider`, `DayLabel`, `MentionText`, `ConversationRow`, `Composer` (with its @ picker), `Tile`, `Icon`, `TimeAgo`, `RelativeDay`, `LiveStatus` and `useEventStream`.
 
