@@ -14,7 +14,17 @@ Who is running is DSH's fact, so the strip above the columns reads the agent reg
 
 ## Who gets a message
 
-With no mention, a message goes to the issue's working sessions (its assignee, plus members loaded in DSH now) and to the assistant. `@name` goes only to that name, plus the assistant. `@all` goes to every member. A mention of a person is for readers, so the page shows it to them and the board doesn't wait for a session to claim it. Every message is recorded in the chat either way. The assistant is configured as a board name, not a session id, so a later main session takes over by claiming the name.
+The board owns two answers and the page asks for them: who is in a chat (`participants`, which is also what `@all` reaches) and who a message was really delivered to (`comment --json`). Before 0.4 the page worked out both itself, and the two disagreed.
+
+The page keeps one decision, because it needs DSH's live state. With no mention from a person, a message goes to the assignee; when there is none, or its session is archived, to the participants loaded in DSH; and when that leaves nobody, to the main session. `@name` goes to that name alone. Nobody is added silently, and the composer says what will happen before the message is sent.
+
+The main session is looked up, not configured. A name claimed on the board stayed with the session that claimed it long after that session was archived, so messages went there. The harness already knows which chat a person wrote in last, so `mainSession` asks it, per person.
+
+A mention of a person is for readers: the page shows it to them, and the board doesn't wait for a session to claim it.
+
+## Topics are chats (2026-12)
+
+A board topic is a discussion between sessions with nobody assigned: notes that hold the question and the decision, and comments under them. The page shows every open one, with the notes pinned on top. It leaves out the start and finish of the sessions in it, which mostly belong to other work. Opening, inviting to and closing a discussion stay with the board.
 
 ## Read marks
 
@@ -26,7 +36,7 @@ DSH serves plugin pages as panels without their own paths, and plugin HTTP route
 
 ## One room per session (2026-12)
 
-Issue chats cover talk that belongs to a piece of work; agents in different trees had no place to talk without opening an issue, so they mostly didn't. The board now keeps a room per session (`<board>/rooms/`, read with `list --rooms`), and the page lists them among the issue chats in one list, newest message first, titled by the session's claimed name and DSH's title for it. A room is the same lens as an issue chat: the board's comments, DSH's milestones, no transcript of ours. Writing in a room is a board comment on the session's room, delivered by the board to the session (and to anyone `@`-mentioned); the page adds no assistant to it, since the room's session is who a person means.
+Issue chats cover talk that belongs to a piece of work; agents in different trees had no place to talk without opening an issue, so they mostly didn't. The board now keeps a room per session (`<board>/rooms/`, read with `list --rooms`), and the page lists them among the issue chats in one list, newest message first, titled by the session's claimed name and DSH's title for it. A room is the same lens as an issue chat: the board's comments, DSH's milestones, no transcript of ours. Writing in a room is a board comment on the session's room, delivered by the board to the session (and to anyone `@`-mentioned).
 
 Archive state is DSH's fact, read from its workspace registry on each request and never copied, so a room is archived exactly when its session is, and unarchiving brings it back. An archived session's room leaves the list and sits under Archived; it stays in the list while it holds a message the viewer hasn't read, since a job run archives itself right after speaking and a reply to it would otherwise vanish. Archive and unarchive events become a page notice after a short settle (DSH fires the unarchive event before the flag changes).
 

@@ -5,14 +5,14 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createMarks } from '../src/marks.js'
 import { PREFIX, createRoutes } from '../src/routes.js'
-import { recipients, roomOf, visible } from '../src/rooms.js'
+import { roomOf, visible } from '../src/rooms.js'
 
 const INBOX = 'session-aaaaaaaa-0000-4000-8000-000000000001'
 const JOB = 'session-bbbbbbbb-0000-4000-8000-000000000002'
 const KID = 'session-cccccccc-0000-4000-8000-000000000003'
 const OTHER = 'session-dddddddd-0000-4000-8000-000000000004'
 
-const room = (session, comments) => ({ id: session, kind: 'room', session, title: session.slice(8, 16), created: '2026-12-01T09:00:00-05:00', comments })
+const room = (session, comments) => ({ id: session, kind: 'room', session, title: session.slice(8, 16), participants: [...new Set([session, ...comments.map(comment => comment.author)])], created: '2026-12-01T09:00:00-05:00', comments })
 const said = (time, author, text) => ({ time, author, text })
 
 async function setup({ archived = [], rooms, open = [] } = {}) {
@@ -35,21 +35,22 @@ async function setup({ archived = [], rooms, open = [] } = {}) {
     ],
   }
   const routes = createRoutes({
-    board: { snapshot: async () => snap, comment: async (...args) => { posted.push(args) }, topic: async () => {} },
+    board: { snapshot: async () => snap, comment: async (...args) => { posted.push(args); return [{ token: INBOX, session: INBOX, name: 'inbox-ui', status: 'delivered', woke: true, detail: null }] }, topic: async () => {} },
     sessions: {
       archived: () => new Set(archived),
       describe: async refs => refs.map(ref => ({ ref, id: ref, title: titles[ref] ?? null, state: 'stored', createdAt: null, parent: null, final: null })),
-      live: () => false,
+      stateOf: () => 'stored',
       resolve: (ref, known) => known.find(id => id === ref) ?? null,
       running: () => [],
     },
+    mainSession: { of: async () => null },
     marks: createMarks(dir),
     people: { enabled: false },
     identity: () => undefined,
     changes: {},
     streams: {},
     strings: async () => ({}),
-    settings: { access: {}, owner: 'owner', names: {}, assistant: { ref: '', name: '' }, general: 'general', doneDays: 7 },
+    settings: { access: {}, owner: 'owner', names: {}, assistant: '', general: 'general', doneDays: 7 },
   })
   const call = async (path, init) => {
     const route = routes.find(item => item.path === `${PREFIX}${path.split('?')[0]}`)
@@ -147,7 +148,7 @@ test('writing in a room is a message to that session\'s room on the board', asyn
     const answer = await call('/post', { method: 'POST', body: JSON.stringify({ id: INBOX, text: 'use 9090 instead' }) })
     assert.equal(answer.status, 200)
     assert.deepEqual(posted, [[`@${INBOX}`, 'use 9090 instead', 'owner', []]])
-    assert.deepEqual(answer.body.to.map(target => target.label), ['inbox-ui'])
+    assert.deepEqual(answer.body.deliveries.map(row => [row.who.label, row.status, row.wasArchived]), [['inbox-ui', 'delivered', false]])
     posted.length = 0
     await call('/post', { method: 'POST', body: JSON.stringify({ id: INBOX, text: '@inbox-helper take this one' }) })
     assert.deepEqual(posted, [[`@${INBOX}`, '@inbox-helper take this one', 'owner', []]])
@@ -169,12 +170,8 @@ test('a name nobody holds yet is a room titled by that name', async () => {
   }
 })
 
-test('room recipients: the session, whoever is mentioned besides, everyone on @all', () => {
+test('a session room has no column and shows only to people it mentions', () => {
   const entry = room(INBOX, [said('2026-12-08T10:00:00-05:00', OTHER, 'hi')])
-  const people = new Set(['ana'])
-  assert.deepEqual(recipients({ text: 'hello', entry, people }).reach, [INBOX])
-  assert.deepEqual(recipients({ text: '@helper and @ana', entry, people }), { reach: [INBOX, 'helper'], extra: [], people: ['ana'] })
-  assert.deepEqual(recipients({ text: '@all', entry, people }).reach, [INBOX, OTHER])
   assert.equal(roomOf(entry).kind, 'room')
   assert.equal(roomOf(entry).column, null)
   assert.equal(roomOf(entry).id, INBOX)

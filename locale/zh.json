@@ -62,6 +62,21 @@
     "live.empty": "现在没有人在做事。",
     "live.noIssue": "没有任务",
     "field.session": "会话",
-    "archivedNote": "这个会话已归档。发一条消息会唤醒它，它做完后会再次归档。"
+    "filter.topics": "讨论",
+    "field.participants": "在讨论的",
+    "canvas": "目前的结论",
+    "copy": "复制",
+    "copied": "已复制",
+    "target.skipped": "{names} 已归档，这条不会发给它。",
+    "target.fallback": "这里没有人在，会发给 {name}。",
+    "target.nobody": "现在没有人会收到，只会记在这里。想找谁就 @ 谁。",
+    "target.archived": "{names} 已归档。发出去会唤醒它，做完后会再次归档。",
+    "target.finished": "{names} 已经做完停下了，发出去会让它重新开始。",
+    "sent.delivered": "已送到 {names}",
+    "sent.queued": "在排队等 {names} 接收",
+    "sent.waiting": "还没有人叫 {names}，等有人用这个名字时会收到。",
+    "sent.failed": "没送到 {name}：{detail}",
+    "sent.nobody": "已记在这里，没有通知任何会话。",
+    "sent.unknown": "已发送，但看板没说送到了谁。"
   }
 }

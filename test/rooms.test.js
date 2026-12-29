@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { boardZone, members, mentionsIn, recipients, roomOf, unreadOf, visible } from '../src/rooms.js'
+import { boardZone, mentionsIn, recipients, roomOf, unreadOf, visible } from '../src/rooms.js'
 import { createSessions, finalOf, firstLine } from '../src/sessions.js'
 
 const A = 'session-9a11fc8c-1111-2222-3333-444455556666'
 const B = 'bfa822d2-0000-1111-2222-333344445555'
-const ASSISTANT = 'session-7e57a55e-0000-4000-8000-000000000001'
+const MAIN = 'session-7e57a55e-0000-4000-8000-000000000001'
 const people = new Set(['ana', 'ben'])
 const issue = {
-  number: '12', kind: 'issue', title: 'Player stuck', status: 'paused', assignee: '9a11fc8c', next: '2026-11-18', labels: ['media'],
+  number: '12', kind: 'issue', title: 'Player stuck', status: 'paused', assignee: A, participants: [A, B], next: '2026-11-18', labels: ['media'],
   created: '2026-11-17', updated: '2026-11-17 11:50 by x',
   comments: [
     { time: '2026-11-17T15:00:00-05:00', author: A, text: 'Reproduced.' },
@@ -40,23 +40,34 @@ test('mentions follow the board rule', () => {
   assert.deepEqual(mentionsIn(issue.comments[2].text), ['ana', 'ben'])
 })
 
-test('members are the assignee and the sessions that commented, never people, each once', () => {
-  assert.deepEqual(members(issue, people), ['9a11fc8c', B])
-})
-
 test('unread counts skip the reader\'s own comments and count mentions of them', () => {
   assert.deepEqual(unreadOf(issue, 0, 'ana'), { unread: 2, mentioned: 1 })
   assert.deepEqual(unreadOf(issue, 2, 'ana'), { unread: 1, mentioned: 1 })
   assert.deepEqual(unreadOf(issue, 3, 'ana'), { unread: 0, mentioned: 0 })
 })
 
-test('who a message reaches: workers and the assistant, @name, @all', () => {
-  const live = ref => ref === B
-  assert.deepEqual(recipients({ text: 'ship it', entry: issue, people, live, assistant: ASSISTANT }).reach, ['9a11fc8c', B, ASSISTANT])
-  assert.deepEqual(recipients({ text: 'ship it', entry: issue, people, live: () => false, assistant: ASSISTANT }).extra, ['9a11fc8c', ASSISTANT])
-  const named = recipients({ text: '@bfa822d2 and @ben', entry: issue, people, live, assistant: ASSISTANT })
-  assert.deepEqual([named.reach, named.extra, named.people], [['bfa822d2', ASSISTANT], [ASSISTANT], ['ben']])
-  assert.deepEqual(recipients({ text: '@all done?', entry: issue, people, live, assistant: ASSISTANT }).extra, [ASSISTANT])
+const reach = (text, entry, given = {}) => recipients({ text, entry, people, assistant: 'Kit', main: MAIN, ...given })
+const topic = { id: 'plan', kind: 'topic', title: 'Plan', participants: [A, B] }
+
+test('a mention goes only where it says, through the text itself, with nobody added silently', () => {
+  assert.deepEqual(reach('@bfa822d2 and @ben', issue), { to: [], people: ['ben'], skipped: [], fallback: false })
+  assert.deepEqual(reach('@all done?', topic).to, [])
+  assert.deepEqual(reach('@kit look', issue).to, [MAIN])
+  assert.deepEqual(reach('@kit look', issue, { main: null }).to, [])
+})
+
+test('without a mention it goes to the assignee, else to the live participants, else to the main session', () => {
+  assert.deepEqual(reach('ship it', issue, { live: () => true }).to, [A])
+  assert.deepEqual(reach('ship it', topic, { live: ref => ref === B }), { to: [B], people: [], skipped: [], fallback: false })
+  assert.deepEqual(reach('ship it', topic), { to: [MAIN], people: [], skipped: [], fallback: true })
+  assert.deepEqual(reach('ship it', topic, { main: null }), { to: [], people: [], skipped: [], fallback: false })
+  assert.deepEqual(reach('hello', null).to, [MAIN])
+})
+
+test('an archived assignee is passed over and named, and archived participants are not woken by default', () => {
+  const archived = ref => ref === A
+  assert.deepEqual(reach('ship it', issue, { archived, live: () => true }), { to: [B], people: [], skipped: [A], fallback: false })
+  assert.deepEqual(reach('ship it', topic, { archived: () => true, live: () => true }).to, [MAIN])
 })
 
 test('a person at level mentioned sees only rooms that mention them', () => {

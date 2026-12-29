@@ -5,11 +5,12 @@ import { boardZone } from './rooms.js'
 
 const TTL_MS = 5000
 const TIMEOUT_MS = 30000
+const DELIVERY_TIMEOUT_MS = 300000
 const MAX_OUTPUT = 32 * 1024 * 1024
 
-export function runCommand(argv, { cwd, env } = {}) {
+export function runCommand(argv, { cwd, env, timeout = TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(argv[0], argv.slice(1), { cwd: cwd || undefined, env, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT, encoding: 'utf8' }, (error, stdout, stderr) => {
+    execFile(argv[0], argv.slice(1), { cwd: cwd || undefined, env, timeout, maxBuffer: MAX_OUTPUT, encoding: 'utf8' }, (error, stdout, stderr) => {
       if (error) {
         const said = String(stderr || error.message).trim().split('\n').filter(Boolean).pop() ?? 'failed'
         reject(Object.assign(new Error(said), { code: error.code }))
@@ -26,6 +27,15 @@ export function unreadable(command, error) {
     : error instanceof SyntaxError ? `"${name}" printed something that is not JSON.`
     : `"${name}" failed: ${error.message}`
   return Object.assign(new Error(`The board command ${why}`), { status: 502 })
+}
+
+function deliveriesIn(out) {
+  try {
+    const rows = JSON.parse(out)?.deliveries
+    return Array.isArray(rows) ? rows : null
+  } catch {
+    return null
+  }
 }
 
 export async function folderSignature(dir) {
@@ -53,10 +63,7 @@ export function createBoard({ command, cwd, dir = '', env, run = runCommand }) {
   let cache = null
   let writing = Promise.resolve()
 
-  const call = async args => {
-    const out = await run([...command, ...args], { cwd, env })
-    return out
-  }
+  const call = (args, options = {}) => run([...command, ...args], { cwd, env, ...options })
   const json = async args => JSON.parse(await call([...args, '--json']))
 
   async function signature() {
@@ -86,7 +93,7 @@ export function createBoard({ command, cwd, dir = '', env, run = runCommand }) {
   }
 
   function write(args) {
-    const done = writing.then(() => call(args))
+    const done = writing.then(() => call(args, { timeout: DELIVERY_TIMEOUT_MS }))
     writing = done.catch(() => {})
     return done.finally(() => { cache = null })
   }
@@ -94,7 +101,7 @@ export function createBoard({ command, cwd, dir = '', env, run = runCommand }) {
   return {
     snapshot,
     signature,
-    comment: (ref, text, by, to = []) => write(['comment', '--by', by, ...to.flatMap(target => ['--to', target]), '--', ref, text]),
+    comment: async (ref, text, by, to = []) => deliveriesIn(await write(['comment', '--json', '--by', by, ...to.flatMap(target => ['--to', target]), '--', ref, text])),
     topic: (title, by) => write(['topic', '--by', by, '--', title]),
     forget: () => { cache = null },
   }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Every open board topic is a chat now, not only the one called `general`. Topics sit in the chat list with a "Discussions" filter, and a topic's notes (its question, state or decision) are pinned above the comments and can be folded. `?work=<topic number>` opens one.
+- Who a message goes to is plain and visible. `@name` reaches only that name. Without a mention it goes to the assignee, else to the participants DSH has loaded, and only when that leaves nobody to the main session. The assistant is no longer added to every message.
+- The composer warns before you send when a target is archived or has finished its work, when an archived assignee is passed over, and when nobody would get the message. After sending, it says whom the board really delivered to, and what failed or waits.
+- **Changed settings:** `assistant` is gone. `mainSession`, a command that prints the sessions a person wrote in, newest first, finds the main session each time, so it can't point at an old one. `assistantName` stays.
+- **Changed board contract:** entries carry `participants`, and `comment --json` prints `deliveries`. The page no longer works out members itself. See "Board contract" in the README.
+
 ## 0.3.7
 
 - The page opens quickly again: 0.3.6 read the whole log of every last-message author on each refresh. A stored session's log is now read once and again only when it changes.

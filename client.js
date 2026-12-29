@@ -2,7 +2,7 @@ window.__ModuleLoader__.load({
   id: '@soffits/dsh-work',
   factory(require) {
     const React = require('react')
-    const { Button, Pill, Tag, StateDot, SegmentedTabs, SegmentedControl, IconChevronLeftOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCheckCircleOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives')
+    const { Button, Pill, Tag, StateDot, SegmentedTabs, SegmentedControl, MarkdownText, IconChevronLeftOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCheckCircleOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
     const { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore, Fragment } = React
 
@@ -67,7 +67,7 @@ window.__ModuleLoader__.load({
 .wk-switch>*{width:max-content}
 .wk-chats{flex:1;min-height:0;display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);border-top:.5px solid var(--dsw-alias-border-l2)}
 .wk-list{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:.5px solid var(--dsw-alias-border-l2)}
-.wk-listTools{flex:none;display:flex;gap:8px;padding:10px 12px 6px}
+.wk-listTools{flex:none;display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px 6px}
 .wk-listRows{flex:1;min-height:0;overflow:auto;padding:0 6px 24px}
 .wk-section{display:flex;align-items:center;gap:6px;width:100%;padding:12px 10px 4px;border:0;background:none;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;line-height:18px;text-align:left}
 button.wk-section{cursor:pointer;min-height:36px}
@@ -85,6 +85,9 @@ button.wk-section{cursor:pointer;min-height:36px}
 @media (hover:hover){.wk-chip:hover{background:var(--dsw-alias-interactive-bg-hover)}}
 .wk-chip:active{transform:scale(.96)}
 .wk-chip>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk-canvas{display:flex;flex-direction:column;min-height:0;border:.5px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
+.wk-canvasToggle{display:flex;align-items:center;gap:6px;width:100%;padding:6px 10px;border:0;border-radius:12px;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;line-height:20px;text-align:left;cursor:pointer}
+.wk-canvasBody{max-height:min(34vh,360px);overflow:auto;padding:0 12px 10px;font-size:13px}
 .wk-timeline{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:16px clamp(12px,3vw,28px) 12px}
 .wk-who{display:inline-flex;align-items:center;gap:5px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
 .wk-who[disabled]{cursor:default}
@@ -94,13 +97,15 @@ button.wk-section{cursor:pointer;min-height:36px}
 .wk-jumps>*{pointer-events:auto;box-shadow:0 4px 14px rgba(0,0,0,.14)}
 .wk-dock{flex:none;padding:8px clamp(12px,3vw,28px) 14px;border-top:.5px solid var(--dsw-alias-border-l2)}
 .wk-note{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin:0;font-size:13px;color:var(--dsw-alias-label-tertiary)}
+.wk-target{margin:0 0 6px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.wk-target[data-tone=warn]{color:var(--dsw-alias-state-warn-primary)}
 .wk-empty{padding:48px 20px;text-align:center;color:var(--dsw-alias-label-tertiary)}
 .wk-error{margin:8px 16px;color:var(--dsw-alias-state-error-primary)}
 .wk-placeholder{display:grid;place-items:center;height:100%;color:var(--dsw-alias-label-tertiary)}
 .wk-sideIcon{position:relative;display:inline-flex}
 .wk-sideBadge{position:absolute;top:-5px;right:-8px;min-width:14px;height:14px;padding:0 3px;box-sizing:border-box;border-radius:7px;background:var(--dsw-alias-state-error-primary);color:#fff;font-size:9px;font-weight:600;line-height:14px;text-align:center;pointer-events:none}
 /* Chrome is not selectable; titles, steps and message text are. */
-.wk-columnHead,.wk-liveItem,.wk-cardTop,.wk-cardMeta,.wk-n,.wk-section,.wk-facts dt,.wk-chip,.wk-tabCount,.wk-badge,.wk-sideIcon,.wk-who,.wk-jumps,.wk-listTools,.wk-roomNumber{-webkit-user-select:none;user-select:none}
+.wk-columnHead,.wk-liveItem,.wk-cardTop,.wk-cardMeta,.wk-n,.wk-section,.wk-facts dt,.wk-chip,.wk-tabCount,.wk-badge,.wk-sideIcon,.wk-who,.wk-jumps,.wk-listTools,.wk-canvasToggle,.wk-target,.wk-roomNumber{-webkit-user-select:none;user-select:none}
 .wk-card img,.wk-page svg{-webkit-user-drag:none}
 @media (width<=760px){
 .wk-head{padding:16px 12px 8px}
@@ -111,6 +116,7 @@ button.wk-section{cursor:pointer;min-height:36px}
 .wk-chats:not([data-open]) .wk-room{display:none}
 .wk-list{border-right:0}
 .wk-roomHead{padding:10px 12px}
+.wk-canvasBody{max-height:24vh}
 .wk-jumps{right:12px}
 }
 @media (width<=760px),(pointer:coarse){.wk-page button:not(.wk-card):not(.uk-convo):not(.wk-step):not(.wk-who),.wk-chip{min-height:40px}.wk-liveItem{min-height:40px}.wk-liveSession,.wk-liveIssue{min-height:38px}.wk-who{min-height:28px}.wk-chip{padding:0 12px}}
@@ -272,7 +278,7 @@ button.wk-section{cursor:pointer;min-height:36px}
       const preview = room.closed ? room.outcome : room.last ? `${room.last.who.label}: ${room.last.text}` : ''
       return h(kit.ConversationRow, {
         icon: roomTile(kit, room),
-        title: room.kind === 'topic' ? t('general') : room.number ? `#${room.number} ${room.title}` : room.title,
+        title: room.general ? t('general') : room.number ? `#${room.number} ${room.title}` : room.title,
         dot: worker?.state === 'running' || room.state === 'running' ? h(StateDot, { state: 'done' }) : null,
         preview,
         time: room.latest ? h(kit.TimeAgo, { at: room.latest }) : null,
@@ -291,11 +297,13 @@ button.wk-section{cursor:pointer;min-height:36px}
         if (!showArchive || archive !== null) return
         call('archived').then(body => setArchive(body.rooms), () => setArchive([]))
       }, [showArchive, archive])
-      const chats = filter === 'mentions' ? data.chats.filter(room => room.mentioned > 0) : data.chats
-      const general = data.general && (filter === 'all' || data.general.mentioned > 0) ? data.general : null
+      const topics = data.chats.filter(room => room.kind === 'topic')
+      const chats = filter === 'mentions' ? data.chats.filter(room => room.mentioned > 0) : filter === 'topics' ? topics : data.chats
+      const general = data.general && (filter !== 'mentions' || data.general.mentioned > 0) ? data.general : null
       return h('div', { className: 'wk-list' },
         h('div', { className: 'wk-listTools', role: 'group', 'aria-label': t('filters') },
           h(Pill, { active: filter === 'all', 'aria-pressed': filter === 'all', onClick: () => setFilter('all') }, t('filter.all')),
+          topics.length > 0 && h(Pill, { active: filter === 'topics', 'aria-pressed': filter === 'topics', onClick: () => setFilter('topics') }, t('filter.topics'), h('span', { className: 'wk-tabCount' }, topics.length)),
           h(Pill, { active: filter === 'mentions', 'aria-pressed': filter === 'mentions', onClick: () => setFilter('mentions') }, t('filter.mentions'),
             data.mentions > 0 && h('span', { className: 'wk-tabCount', 'data-alert': 'true' }, data.mentions))),
         h('div', { className: 'wk-listRows' },
@@ -327,6 +335,55 @@ button.wk-section{cursor:pointer;min-height:36px}
       return { rows: out, firstUnread }
     }
 
+    function Canvas({ text, t }) {
+      const [open, setOpen] = useState(true)
+      const labels = useMemo(() => ({ code: { copyLabel: t('copy'), copiedLabel: t('copied') } }), [t])
+      return h('section', { className: 'wk-canvas', 'aria-label': t('canvas') },
+        h('button', { type: 'button', className: 'wk-canvasToggle', 'aria-expanded': open, onClick: () => setOpen(value => !value) },
+          h(open ? IconChevronDownOutlineRegular : IconChevronRightOutlineRegular, { size: 14 }), t('canvas')),
+        open && h('div', { className: 'wk-canvasBody' }, h(MarkdownText, { text, labels, variant: 'compact' })))
+    }
+
+    const labelsOf = people => [...new Set(people.map(person => person.label))].join(', ')
+
+    function targetsOf(room, draft, kit) {
+      const byToken = new Map(room.candidates.flatMap(candidate => [candidate.token, ...(candidate.aliases ?? [])].map(token => [token.toLowerCase(), candidate])))
+      const named = kit.mentionsIn(draft)
+      if (named.includes('all')) return { all: true, targets: room.sessions, plain: false }
+      const asked = named.map(token => byToken.get(token) ?? { token, label: token, kind: 'unknown' })
+      if (room.room.kind === 'room') return { targets: [...room.defaultTo, ...asked], plain: false }
+      return named.length > 0 ? { targets: asked, plain: false } : { targets: room.defaultTo, plain: true }
+    }
+
+    function TargetNotes({ room, draft, kit, t }) {
+      const { targets, plain } = targetsOf(room, draft, kit)
+      const sleeping = standing => targets.filter(target => target.standing === standing)
+      const archived = sleeping('archived')
+      const finished = sleeping('finished')
+      return h(Fragment, null,
+        plain && room.skipped.length > 0 && h('p', { className: 'wk-target', 'data-tone': 'warn' }, t('target.skipped', { names: labelsOf(room.skipped) })),
+        plain && room.fallback && h('p', { className: 'wk-target' }, t('target.fallback', { name: labelsOf(room.defaultTo) })),
+        targets.length === 0 && h('p', { className: 'wk-target', 'data-tone': 'warn' }, t('target.nobody')),
+        archived.length > 0 && h('p', { className: 'wk-target', 'data-tone': 'warn' }, t('target.archived', { names: labelsOf(archived) })),
+        finished.length > 0 && h('p', { className: 'wk-target', 'data-tone': 'warn' }, t('target.finished', { names: labelsOf(finished) })))
+    }
+
+    function Receipt({ sent, t }) {
+      if (sent.deliveries === null) return h('p', { className: 'wk-target', role: 'status' }, t('sent.unknown'))
+      const of = (...status) => sent.deliveries.filter(row => status.includes(row.status))
+      const names = rows => labelsOf(rows.map(row => row.who))
+      const reached = of('delivered')
+      const queued = of('queued')
+      const waiting = of('waiting')
+      const failed = of('failed', 'unsupported')
+      return h('div', { role: 'status' },
+        reached.length > 0 && h('p', { className: 'wk-target' }, t('sent.delivered', { names: names(reached) })),
+        queued.length > 0 && h('p', { className: 'wk-target' }, t('sent.queued', { names: names(queued) })),
+        waiting.length > 0 && h('p', { className: 'wk-target', 'data-tone': 'warn' }, t('sent.waiting', { names: names(waiting) })),
+        failed.map(row => h('p', { key: row.who.ref, className: 'wk-target', 'data-tone': 'warn' }, t('sent.failed', { name: row.who.label, detail: row.detail ?? '' }))),
+        sent.deliveries.length === 0 && h('p', { className: 'wk-target', 'data-tone': sent.people.length === 0 ? 'warn' : undefined }, t('sent.nobody')))
+    }
+
     function RoomView({ id, data, kit, t, onBack, showBack }) {
       const version = useShared(s => s.version)
       const [room, setRoom] = useState(null)
@@ -334,6 +391,7 @@ button.wk-section{cursor:pointer;min-height:36px}
       const [draft, setDraft] = useState('')
       const [sending, setSending] = useState(false)
       const [sendError, setSendError] = useState(null)
+      const [sent, setSent] = useState(null)
       const [stepOpen, setStepOpen] = useState(false)
       const [atBottom, setAtBottom] = useState(true)
       const scroller = useRef(null)
@@ -348,6 +406,7 @@ button.wk-section{cursor:pointer;min-height:36px}
       useEffect(() => {
         setDraft(drafts.current.get(id) ?? '')
         setStepOpen(false)
+        setSent(null)
         placed.current = null
         setRoom(null)
       }, [id])
@@ -391,16 +450,13 @@ button.wk-section{cursor:pointer;min-height:36px}
       const { rows, firstUnread } = timeline(room, kit)
       const unreadMention = room.comments.find(comment => comment.i >= room.read && comment.me)
       const title = info.general ? t('general') : info.title
-      const byToken = new Map(room.candidates.map(candidate => [candidate.token.toLowerCase(), candidate.label ?? candidate.token]))
-      const named = kit.mentionsIn(draft)
-      const to = named.includes('all') ? [t('everyone')]
-        : named.length > 0 ? [...new Set([...named.map(token => byToken.get(token) ?? token), ...room.defaultTo.filter(w => info.kind === 'room' || w.kind === 'assistant').map(w => w.label)])]
-          : room.defaultTo.map(w => w.label)
+      const targets = targetsOf(room, draft, kit)
+      const to = targets.all ? t('everyone') : labelsOf(targets.targets)
       const send = async () => {
         setSending(true)
         setSendError(null)
         try {
-          await call('post', { id, text: draft })
+          setSent(await call('post', { id, text: draft }))
           setDraft('')
           drafts.current.delete(id)
           setAtBottom(true)
@@ -417,13 +473,14 @@ button.wk-section{cursor:pointer;min-height:36px}
         h('header', { className: 'wk-roomHead' },
           h('div', { className: 'wk-roomTitle' },
             showBack && h(Button, { variant: 'ghost', size: 'sm', 'aria-label': t('back'), onClick: onBack }, h(IconChevronLeftOutlineRegular, { size: 18 })),
-            info.number && h('span', { className: 'wk-roomNumber' }, `#${info.number}`),
+            info.number && !info.general && h('span', { className: 'wk-roomNumber' }, `#${info.number}`),
             h('h2', null, title),
             info.status && !info.general && h(Tag, { tone: TAG[info.status] ?? 'neutral' }, t(`status.${info.status}`))),
+          info.canvas && h(Canvas, { key: id, text: info.canvas, t }),
           !info.general && h('dl', { className: 'wk-facts' },
-            h('dt', null, t(info.kind === 'room' ? 'field.session' : 'field.assignee')),
+            h('dt', null, t(info.kind === 'room' ? 'field.session' : info.kind === 'topic' ? 'field.participants' : 'field.assignee')),
             h('dd', null, (() => {
-              const others = room.sessions.filter(row => row.id !== room.assignee?.id && row.state !== 'stored')
+              const others = room.sessions.filter(row => row.id !== room.assignee?.id && (info.kind === 'topic' || row.state !== 'stored'))
               if (!room.assignee && others.length === 0) return h('span', { className: 'wk-n' }, t('nobody'))
               return [room.assignee && h(SessionChip, { key: 'assignee', person: room.assignee, t }), ...others.map(row => h(SessionChip, { key: row.id, person: row, t }))]
             })()),
@@ -458,13 +515,13 @@ button.wk-section{cursor:pointer;min-height:36px}
         h('div', { className: 'wk-dock' },
           info.closed ? h('p', { className: 'wk-note' }, t('closedNote', { date: info.closed, outcome: info.outcome || '' }))
             : !room.canPost ? h('p', { className: 'wk-note' }, t('readOnly'))
-              : [info.archived && h('p', { key: 'archived', className: 'wk-note' }, t('archivedNote')), h(kit.Composer, {
+              : [sent && draft === '' ? h(Receipt, { key: 'receipt', sent, t }) : h(TargetNotes, { key: 'targets', room, draft, kit, t }), h(kit.Composer, {
                 key: 'composer',
                 value: draft,
                 onChange: value => { setDraft(value); drafts.current.set(id, value) },
                 onSend: send,
                 candidates: room.candidates,
-                recipients: to.length > 0 ? `→ ${to.join(', ')}` : null,
+                recipients: to === '' ? null : `→ ${to}`,
                 placeholder: info.general ? t('placeholderGeneral') : t('placeholder', { room: info.number ? `#${info.number}` : title }),
                 sending,
                 error: sendError,
