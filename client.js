@@ -938,14 +938,14 @@ button.wk-section{cursor:pointer;min-height:36px}
       for (const group of graph.groups) {
         const head = group.source === null ? null : saidOf.get(group.source)
         const later = head !== null && time !== null && head.at > time
-        const folded = group.folded && !unfolded.has(group.source)
+        const folded = group.folded && time === null && !unfolded.has(group.source)
         const top = y
         if (!wide && head) {
           nodes.push({ key: `s${head.id}`, kind: 'said', x: 0, y, w: width, h: 48, said: head, later })
           y += 56
         }
         const rows = folded ? [{ fold: true, h: 48 }] : group.tasks.map(id => rowOf(tasks.get(id)))
-        if (group.folded && !folded) rows.push({ less: true, h: 32 })
+        if (group.folded && !folded && time === null) rows.push({ less: true, h: 32 })
         if (rows.length === 0) rows.push({ idle: true, h: wide ? 66 : 32 })
         const start = y
         const tops = rows.map(row => { const at = y; y += row.h + 8; return at })
