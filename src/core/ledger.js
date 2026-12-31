@@ -236,6 +236,10 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
         const parent = requireTask(row.task)
         if (!TASK_STATES.includes(state) || state === 'queued' || state === 'running') throw new Refused(`an attempt settles as review, done, failed or blocked, not ${state}`)
         run("UPDATE attempt SET state = 'settled', answer_clip = ?, answer_file = ?, ended_at = ? WHERE id = ?", answerClip, answerFile, now(), attemptId)
+        for (const open of all("SELECT id FROM ask WHERE attempt = ? AND state = 'open'", attemptId)) {
+          run("UPDATE ask SET state = 'moot', answered_at = ? WHERE id = ?", now(), open.id)
+          record(parent.project, 'moot', { ask: open.id, task: parent.id, attempt: row.id })
+        }
         setTaskState(parent, state)
         run('UPDATE task SET landed = ?, held = ? WHERE id = ?', landed, held, parent.id)
         record(parent.project, 'settle', { task: parent.id, attempt: row.id, state, ...(landed === null ? {} : { landed }) })

@@ -303,3 +303,12 @@ test('a piece that adds text matching a private pattern is not merged, and the b
   assert.deepEqual([ledger.task(1).state, ledger.task(1).held, landed], ['review', 'it adds text that matches a private pattern (src/import/read.js)', []])
   assert.match(sent.at(-1).text, /Not in the project yet: it adds text that matches a private pattern/)
 })
+
+test('a question still open when its worker settles is closed, since nobody is left to hear the answer', async () => {
+  const { engine, ledger, piece } = world()
+  await engine.dispatch('lead-1', piece())
+  await engine.ask('worker-1', { question: 'Skip or fail?' })
+  await finish(engine, 'worker-1')
+  assert.deepEqual([ledger.task(1).state, engine.questions().length, ledger.askRow(1).state], ['done', 0, 'moot'])
+  await assert.rejects(engine.answer(1, { by: 'ana', text: 'Skip.' }), /question 1 is moot/)
+})
