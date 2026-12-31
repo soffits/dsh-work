@@ -24,6 +24,7 @@ function service({ lands = [] } = {}) {
       return held === undefined ? { landed: `merge-${attempt.id}` } : { held }
     },
     discard: async () => {},
+    scan: async () => [],
     send: async (session, message) => { sent.push({ session, ...message }) },
     keep: async name => `/kept/${name}`,
     check: async ({ name }) => ({ exitCode: 0, outputFile: `/kept/${name}` }),
