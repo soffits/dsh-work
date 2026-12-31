@@ -99,16 +99,42 @@ export function touchedBySolo(project, repos, areas) {
 
 function run(command, cwd) {
   const started = Date.now()
-  const out = spawnSync('nice', ['-n', '10', 'sh', '-c', command], { cwd, encoding: 'utf8', timeout: CHECK_TIMEOUT_MS, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } })
-  return { exit: out.status ?? 124, seconds: seconds(Date.now() - started), tail: `${out.stdout ?? ''}${out.stderr ?? ''}`.trim().split('\n').slice(-3).join('\n').slice(-400) }
+  const out = spawnSync('nice', ['-n', '10', 'sh', '-c', command], { cwd, encoding: 'utf8', timeout: CHECK_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } })
+  const output = `${out.stdout ?? ''}${out.stderr ?? ''}`.trim()
+  return { exit: out.status ?? 124, seconds: seconds(Date.now() - started), output, tail: output.split('\n').slice(-3).join('\n').slice(-400) }
+}
+
+function check(command, cwd) {
+  const { output, ...rest } = run(command, cwd)
+  return rest
 }
 
 export function score(items, project, open) {
   return items.map((item) => {
-    const places = [{ where: 'project', ...run(item.check, project) }]
-    for (const { task, dir } of open) if (existsSync(join(dir, item.repo ?? ''))) places.push({ where: `task ${task}`, ...run(item.check, dir) })
+    const places = [{ where: 'project', ...check(item.check, project) }]
+    for (const { task, dir } of open) if (existsSync(join(dir, item.repo ?? ''))) places.push({ where: `task ${task}`, ...check(item.check, dir) })
     return { id: item.id, title: item.title, inProject: places[0].exit === 0, anywhere: places.some((place) => place.exit === 0), places }
   })
+}
+
+export function suites(list, project) {
+  return list.map(({ name, command, known = [] }) => {
+    const { exit, seconds: took, output, tail } = run(command, project)
+    const count = (word) => Number(output.match(new RegExp(`(\\d+) ${word}`))?.[1] ?? 0)
+    const failures = [...new Set([...output.matchAll(/^(?:FAILED|ERROR) (\S+)/gm)].map((match) => match[1]))]
+    return { name, command, exit, seconds: took, passed: count('passed'), failed: count('failed'), failures, fresh: failures.filter((test) => !known.includes(test)), tail }
+  })
+}
+
+export function setupOf(repo, plugins, patch) {
+  const head = (dir) => {
+    try {
+      return { head: git(dir, 'rev-parse', '--short=12', 'HEAD'), branch: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), dirty: git(dir, 'status', '--porcelain') !== '' }
+    } catch {
+      return { head: null }
+    }
+  }
+  return { work: head(repo), plugins: plugins.map(({ name, dir }) => ({ name, dir, ...head(dir) })), patch: patch ?? null }
 }
 
 export function reposIn(project, names) {

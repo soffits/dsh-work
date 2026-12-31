@@ -19,6 +19,7 @@ window.__ModuleLoader__.load({
     const TASK_TAG = { running: 'success', review: 'info', blocked: 'warning', queued: 'neutral', failed: 'danger', done: 'quiet' }
     const POST_TAG = { finding: 'info', 'dead-end': 'warning', note: 'neutral' }
     const FEED_SHOWN = 30
+    const HOLD_CODES = ['outside', 'private', 'dirty', 'conflict']
     const GRAPH_WIDE = 700
     const GRAPH_ROOM = 1000
     const REPLAY_MS = 450
@@ -670,6 +671,7 @@ button.wk-section{cursor:pointer;min-height:36px}
     }
 
     const shortLanded = landed => landed.split(', ').map(part => (part.includes('@') ? `${part.slice(0, part.indexOf('@'))}@${part.slice(part.indexOf('@') + 1, part.indexOf('@') + 8)}` : part.slice(0, 7))).join(', ')
+    const heldOf = (task, t) => (HOLD_CODES.includes(task.hold?.code) ? { text: t(`task.held.${task.hold.code}`), paths: task.hold.paths.join(', ') } : { text: t('task.held', { reason: task.hold?.text ?? task.held }), paths: '' })
     const dotOf = state => (state === 'running' ? 'ongoing' : state === 'idle' ? 'done' : 'idle')
     const dotStyle = (kit, state) => (state === 'done' ? { background: 'none', boxShadow: `inset 0 0 0 1.5px ${kit.toneColor('ok')}` } : { background: kit.toneColor(TASK_TONE[state] ?? 'muted') })
 
@@ -768,7 +770,7 @@ button.wk-section{cursor:pointer;min-height:36px}
           waits && h('span', null, waits),
           task.updated && h(kit.TimeAgo, { at: task.updated })),
         task.state === 'review' && h('div', { className: 'wk-taskHeld' },
-          h('span', null, task.held ? t('task.held', { reason: task.held }) : last?.report === 'issues' ? t('task.issues') : t('task.waitsReview')),
+          h('span', null, task.held ? heldOf(task, t).text : last?.report === 'issues' ? t('task.issues') : t('task.waitsReview'), task.held && heldOf(task, t).paths !== '' && h('span', { className: 'wk-mono' }, ` ${heldOf(task, t).paths}`)),
           h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: land }, t('task.land'))),
         error && h('p', { className: 'wk-askError', role: 'alert' }, error),
         more && h('dl', { className: 'wk-taskMore' },
@@ -884,7 +886,7 @@ button.wk-section{cursor:pointer;min-height:36px}
       const last = task.attempts.at(-1)
       if (life.asking) return { tone: 'warn', text: t('graph.asks') }
       if (life.state === 'done') return { tone: 'ok', text: t('graph.inProject'), mono: task.landed ? shortLanded(task.landed) : null }
-      if (life.state === 'review') return { tone: 'warn', text: task.held ? t('task.held', { reason: task.held }) : last?.report === 'issues' ? t('task.issues') : t('task.waitsReview') }
+      if (life.state === 'review') return task.held ? { tone: 'warn', text: heldOf(task, t).text, mono: heldOf(task, t).paths || null } : { tone: 'warn', text: last?.report === 'issues' ? t('task.issues') : t('task.waitsReview') }
       if (life.state === 'failed') return { tone: 'bad', text: last?.check && last.check.exit !== 0 ? t('graph.checkFailed') : last?.reason || t('task.failed') }
       if (life.state === 'blocked') return { tone: 'warn', text: t('graph.blocked') }
       return null

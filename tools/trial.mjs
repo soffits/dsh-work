@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { startRig } from '@soffits/dsh-plugin-sdk/rig'
 import { driver } from './driver.mjs'
-import { record, reposIn } from './record.mjs'
+import { record, reposIn, setupOf, suites } from './record.mjs'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const SDK = dirname(dirname(fileURLToPath(import.meta.resolve('@soffits/dsh-plugin-sdk/rig'))))
@@ -25,6 +25,7 @@ const { values } = parseArgs({
     arm: { type: 'string', default: 'lead' },
     pieces: { type: 'string' },
     items: { type: 'string' },
+    suites: { type: 'string' },
     script: { type: 'string' },
     answer: { type: 'string', default: 'The request is all there is. Choose what can be undone and say what you chose.' },
     person: { type: 'string', default: 'person' },
@@ -36,13 +37,14 @@ const { values } = parseArgs({
   },
 })
 const usage = `usage: trial.mjs --project <folder> --words <file with the person's message> (--route provider/model[@effort] | --script <module that exports decide(seen)>)
-  [--arm lead|solo|split] [--pieces pieces.json] [--items items.json] [--answer <what every question is answered with>] [--person name]
+  [--arm lead|solo|split] [--pieces pieces.json] [--items items.json] [--suites suites.json] [--answer <what every question is answered with>] [--person name]
   [--plugin name=folder]... [--patch rows.yml] [--minutes 30] [--root folder] [--profile web|acp]
 
   lead   the words go to a project's lead, which decides what to dispatch (the core as it is)
   solo   the words go to one standard session in the project folder; no core
   split  the pieces of --pieces are dispatched as they are, at once; the lead stays on the scripted model and decides nothing
   --items  checks run in the project folder at the end, each { id, title, repo, check }; with { areas } they also bound what solo may write
+  --suites whole test suites run in the project folder at the very end, each { name, command, known }: known lists the tests that failed before the run
   --script a dry run: every session runs on the scripted model that module drives; no --route needed`
 if (!values.project || !values.words || (!values.route && !values.script) || !ARMS.includes(values.arm) || (values.arm === 'split' && !values.pieces)) {
   console.error(usage)
@@ -62,6 +64,9 @@ const model = path.slice(path.indexOf('/') + 1)
 const json = (file) => (file ? JSON.parse(readFileSync(file, 'utf8')) : [])
 const pieces = json(values.pieces)
 const items = json(values.items)
+const wholeSuites = json(values.suites)
+const extraPlugins = values.plugin.map((entry) => ({ name: entry.slice(0, entry.indexOf('=')), dir: resolve(entry.slice(entry.indexOf('=') + 1)) }))
+const extraPatch = values.patch ? readFileSync(values.patch, 'utf8') : undefined
 const scripted = values.script ? (await import(pathToFileURL(resolve(values.script)).href)).decide : () => ({ text: 'Noted.' })
 const decide = values.arm === 'split' ? (seen) => (seen.toolNames.includes('work_dispatch') ? { text: 'Noted.' } : scripted(seen)) : scripted
 const started = Date.now()
@@ -93,7 +98,7 @@ const rig = await startRig({
   profile: values.profile,
   decide,
   env: { DSH_PERMISSION_MODE: 'danger-full-access', GIT_CONFIG_GLOBAL: quietGit, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'false', GH_CONFIG_DIR: join(root, 'no-gh'), GH_TOKEN: '', GITHUB_TOKEN: '' },
-  plugins: [{ name: '@soffits/dsh-work', dir: REPO }, { name: '@soffits/dsh-plugin-sdk', dir: SDK, bundle: false }, ...values.plugin.map((entry) => ({ name: entry.slice(0, entry.indexOf('=')), dir: resolve(entry.slice(entry.indexOf('=') + 1)) }))],
+  plugins: [{ name: '@soffits/dsh-work', dir: REPO }, { name: '@soffits/dsh-plugin-sdk', dir: SDK, bundle: false }, ...extraPlugins],
   sources: { 'work-driver': helper.source },
   patch: [
     '- id: work-core',
@@ -110,7 +115,7 @@ const rig = await startRig({
     '- insert:',
     ...(values.profile === 'acp' ? ['    - id: agent-preset-registry', "      name: '@deepseek-ai/dsh-agent-preset-registry'"] : []),
     ...helper.rows,
-    ...(values.patch ? readFileSync(values.patch, 'utf8').split('\n') : []),
+    ...(extraPatch ? extraPatch.split('\n') : []),
   ],
 })
 say(`home ${root}; arm ${arm}; ${values.script ? `scripted by ${values.script}` : route}`)
@@ -173,13 +178,19 @@ try {
   let result
   try {
     result = record({ arm, route: values.script ? `scripted (${values.script})` : route, outcome, started, saidAt, project, base, ledger, logs: rig.logs(), roles, items, areas: items.flatMap((item) => item.areas ?? []), asked: answered.size })
+    result.setup = setupOf(REPO, [{ name: '@soffits/dsh-plugin-sdk', dir: SDK }, ...extraPlugins], extraPatch)
   } catch (error) {
     console.error(error)
     result = { arm, outcome: `${outcome}; the record failed: ${error.message}`, ledger }
+  }
+  await rig.close()
+  if (wholeSuites.length > 0) {
+    say(`${wholeSuites.length} whole suites in the project folder`)
+    result.suites = suites(wholeSuites, project)
+    for (const suite of result.suites) say(`suite ${suite.name}: ${suite.passed} passed, ${suite.failed} failed, ${suite.fresh.length} that did not fail before; ${suite.seconds} s`)
   }
   writeFileSync(join(root, 'trial.json'), JSON.stringify(result, null, 2))
   for (const session of result.sessions ?? []) if (session.role !== 'other') say(`${session.role}: ${session.turns} turns, ${session.steps} steps, ${session.toolCalls} tool calls, ${session.tokens.contextSummed} context tokens; ended ${session.ends.join(' | ').slice(0, 160)}`)
   for (const item of result.items ?? []) say(`item ${item.id}: ${item.inProject ? 'passes in the project' : item.anywhere ? 'passes only in a worker folder' : 'fails'}`)
   say(`${outcome}; ${ledger?.tasks.map((task) => `t${task.id} ${task.state}`).join(', ') ?? 'no ledger'}; to last settle ${result.secondsToLastSettle ?? '?'} s; ${result.together?.most ?? 0} at once at most; outside the write areas: ${result.outside?.length ?? '?'}; written to ${join(root, 'trial.json')}`)
-  await rig.close()
 }

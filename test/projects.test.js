@@ -128,6 +128,7 @@ test('a project page shows tasks with their workers, what holds them, and the bo
       [3, 'running', null, null, null],
     ])
     const [first, second] = body.tasks
+    assert.deepEqual(first.hold, { code: 'conflict', paths: [], text: 'the project folder has uncommitted changes' })
     assert.deepEqual(first.attempts.map(attempt => [attempt.session, attempt.check, attempt.report, attempt.route]), [
       [{ id: 'worker-1', title: 'Empty files', state: 'stored' }, { command: 'npm test', exit: 0 }, 'pass', null],
     ])
