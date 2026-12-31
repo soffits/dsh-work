@@ -118,3 +118,18 @@ test('a piece that changed nothing lands nothing and is not held', async (t) => 
   assert.deepEqual((await trees.seal({ task: task(['']), attempt })).changed, [])
   assert.deepEqual(await trees.land({ project, task: task(['']), attempt }), {})
 })
+
+test('the scan of a piece reads what it added in every repository it touched', async (t) => {
+  const { root, trees, task } = world(t)
+  const dir = join(root, 'many')
+  repo(join(dir, 'alpha'), { 'a.txt': 'acme-internal is old news\n' })
+  repo(join(dir, 'beta'))
+  const project = { id: 'p', dir }
+  const piece = task(['alpha', 'beta'])
+  const place = await trees.prepare({ project, task: piece })
+  const attempt = { dir: place.dir, commits: place.commits }
+  writeFileSync(join(place.dir, 'alpha/a.txt'), 'acme-internal is old news\nplain\n')
+  writeFileSync(join(place.dir, 'beta/b.txt'), 'call acme-internal\n')
+  await trees.seal({ task: piece, attempt })
+  assert.deepEqual(await trees.scan({ attempt, patterns: [/acme-internal/u] }), ['beta/b.txt'])
+})

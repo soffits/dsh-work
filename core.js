@@ -6,6 +6,7 @@ import { expandHome } from '@soffits/dsh-plugin-sdk/host'
 import { createDshHost, sessionIdOf, textOf } from './src/core/dsh-host.js'
 import { createEngine, isProgramRequest } from './src/core/engine.js'
 import { openLedger } from './src/core/ledger.js'
+import { publishGuard } from './src/core/gate.js'
 import { leadTools, workerTools } from './src/core/tools.js'
 
 export const name = 'dsh-work-core'
@@ -22,6 +23,8 @@ export const Config = z.object({
     .description('The tools a project\'s lead keeps from its preset, besides the four work tools. It gets none that write files or start other agents.'),
   workerDenies: z.array(z.string()).default(['send_message'])
     .description('The tools a worker loses from its preset: agents talk through the board, not to each other.'),
+  privatePatterns: z.string().default('')
+    .description('A file of regular expressions, one a line. A task whose changes add a line matching one is not merged by the program and waits for a person. Empty: no scan.'),
   routeWaitSeconds: z.natural().default(20)
     .description('How long a worker waits for the provider of its route to appear, as after a start, before its task fails.'),
   checkTimeoutSeconds: z.natural().min(1).default(600)
@@ -62,7 +65,10 @@ export function apply(ctx, config) {
     decorated.add(agent)
     for (const tool of role === 'lead' ? leadTools(engine, session) : workerTools(engine, session)) agent.ctx.effect(() => agent.ctx.tools.register(tool), `work: ${tool.name}`)
     if (role === 'lead') agent.ctx.effect(() => agent.ctx.tools.restrict({ allow: keeps(agent) }), 'work: lead tools')
-    else if (config.workerDenies.length > 0) agent.ctx.effect(() => agent.ctx.tools.restrict({ deny: config.workerDenies }), 'work: worker tools')
+    else {
+      if (config.workerDenies.length > 0) agent.ctx.effect(() => agent.ctx.tools.restrict({ deny: config.workerDenies }), 'work: worker tools')
+      agent.ctx.effect(() => agent.ctx.tools.guard(publishGuard), 'work: no publishing')
+    }
   }
 
   const host = createDshHost({ ctx, config, stateDir, decorate, warn, notify: async ({ ask }) => { ctx.emit('work/ask', ask) } })

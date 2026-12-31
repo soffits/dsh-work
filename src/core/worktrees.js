@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { addedMatches } from './gate.js'
 
 const IDENTITY = ['-c', 'user.name=work', '-c', 'user.email=work@localhost']
 const NESTED_DEPTH = 3
@@ -115,6 +116,15 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
         for (const path of (await git(dir, ['diff', '--name-only', start, head])).split('\n')) if (path !== '') changed.push(repo === '' ? path : `${repo}/${path}`)
       }
       return { head: heads.join(', '), changed }
+    },
+
+    async scan({ attempt, patterns }) {
+      const hits = []
+      for (const [repo, start] of Object.entries(attempt.commits)) {
+        const diff = await git(join(attempt.dir, repo), ['diff', '-U0', '--no-color', start, 'HEAD'])
+        for (const path of addedMatches(diff, patterns)) hits.push(repo === '' ? path : `${repo}/${path}`)
+      }
+      return hits
     },
 
     land({ project, task, attempt }) {

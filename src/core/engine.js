@@ -117,7 +117,9 @@ export function createEngine({ ledger, host }) {
     let landed = null
     if (sealed !== undefined && state === 'done') {
       const strayed = outside(sealed.changed, before.areas)
+      const marked = strayed.length > 0 ? [] : await host.scan({ project, attempt })
       if (strayed.length > 0) held = `it wrote outside its area (${clip(strayed.join(', '), 300)})`
+      else if (marked.length > 0) held = `it adds text that matches a private pattern (${clip(marked.join(', '), 300)})`
       else ({ held, landed = null } = await host.land({ project, task: before, attempt: ledger.attempt(attempt.id) }))
     }
     const task = ledger.settle(attempt.id, { state: held === undefined ? state : 'review', answerClip: clip(answer, LIMITS.clip.post), answerFile: file, landed, held: held ?? null })

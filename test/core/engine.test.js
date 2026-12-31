@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createEngine, isProgramRequest, requestId } from '../../src/core/engine.js'
 import { openLedger } from '../../src/core/ledger.js'
 
-function world({ checks = [], changed = ['src/import/read.js'], lands = [], opens = [], places = [] } = {}) {
+function world({ checks = [], changed = ['src/import/read.js'], lands = [], opens = [], places = [], marked = [] } = {}) {
   let clock = 1_000
   const ledger = openLedger(':memory:', { now: () => (clock += 1) })
   const sent = []
@@ -31,6 +31,7 @@ function world({ checks = [], changed = ['src/import/read.js'], lands = [], open
       return { landed: `merge-${attempt.id}` }
     },
     discard: async ({ attempt }) => { discarded.push(attempt.id) },
+    scan: async () => marked,
     send: async (session, message) => { sent.push({ session, ...message }) },
     keep: async (name) => `/kept/${name}`,
     check: async ({ name }) => ({ exitCode: checks.shift() ?? 0, outputFile: `/kept/${name}` }),
@@ -293,4 +294,12 @@ test('a piece that passes without changing anything is done, and its folder is r
   await engine.dispatch('lead-1', piece())
   await finish(engine, 'worker-1')
   assert.deepEqual([ledger.task(1).state, ledger.task(1).landed, ledger.task(1).held, discarded], ['done', null, null, [1]])
+})
+
+test('a piece that adds text matching a private pattern is not merged, and the board names the files, not the text', async () => {
+  const { engine, ledger, sent, landed, piece } = world({ marked: ['src/import/read.js'] })
+  await engine.dispatch('lead-1', piece())
+  await finish(engine, 'worker-1')
+  assert.deepEqual([ledger.task(1).state, ledger.task(1).held, landed], ['review', 'it adds text that matches a private pattern (src/import/read.js)', []])
+  assert.match(sent.at(-1).text, /Not in the project yet: it adds text that matches a private pattern/)
 })

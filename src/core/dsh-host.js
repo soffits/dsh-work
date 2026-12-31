@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { setPriority } from 'node:os'
 import { join } from 'node:path'
 import { attachToWorkspace, createSession, defaultModelOf, listWorkspaces, resolveAgent, selectSessionModel, sessionModelOf, workspaceDirectory } from '@soffits/dsh-plugin-sdk/channel'
 
+import { compilePatterns } from './gate.js'
 import { createWorktrees } from './worktrees.js'
 
 const TIMED_OUT = 124
@@ -66,6 +67,11 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
     seal: worktrees.seal,
     land: worktrees.land,
     discard: worktrees.discard,
+
+    async scan({ attempt }) {
+      if (config.privatePatterns === '') return []
+      return worktrees.scan({ attempt, patterns: compilePatterns(await readFile(config.privatePatterns, 'utf8')) })
+    },
 
     async lead({ dir }) {
       const agent = await compose({ cwd: dir, preset: config.leadPreset })
