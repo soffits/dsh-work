@@ -12,3 +12,5 @@
 - The lead's fields (`title`, `task`, `done_when`, `report`) are capped and the brief says they add no requirement, but a lead can still phrase an instruction inside them; nothing reads them for that.
 - A worker's environment still carries the home's credentials (git, package registries); the publish gate is a pattern on shell commands.
 - A held task carries `hold` (`code`, `paths`, `text`) beside the English sentence in `held`; the page still shows the sentence.
+- A worker whose model refuses the task (a turn that ends with no report, no tool call and no change) is settled like any other silent end; trying once more on another route waits until a refusal has been seen on each bridge and can be told from an ordinary stop.
+- A guard on DSH's `bash` does not see a command a vendor program runs with its own shell; the publish gate holds only where the bridge routes the shell through DSH.
