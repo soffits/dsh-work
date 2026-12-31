@@ -40,7 +40,7 @@ test('a task needs a person\'s message, a write area and fields within their lim
   assert.throws(() => ledger.dispatch(piece({ sources: [] })), Refused)
   assert.throws(() => ledger.dispatch(piece({ sources: [99] })), /not a message of a person in this project/)
   assert.throws(() => ledger.dispatch(piece({ areas: [] })), /where it may write/)
-  assert.throws(() => ledger.dispatch(piece({ task: Array(LIMITS.words.task + 1).fill('word').join(' ') })), /task is 61 words; the limit is 120/)
+  assert.throws(() => ledger.dispatch(piece({ task: Array(LIMITS.words.task + 1).fill('word').join(' ') })), /task is 61 words; the limit is 60/)
   assert.throws(() => ledger.dispatch(piece({ check: 'npm test\nrm -rf x' })), /one command/)
   assert.equal(ledger.tasks('p1').length, 0)
   const task = ledger.dispatch(piece())
