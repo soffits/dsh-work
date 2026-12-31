@@ -7,29 +7,17 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { startRig } from '@soffits/dsh-plugin-sdk/rig'
+import { driver } from './driver.mjs'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const keep = process.argv.includes('--keep')
 const root = mkdtempSync(join(tmpdir(), 'dsh-work-e2e-'))
 const state = join(root, 'state')
-const commands = join(root, 'command.json')
+const WORDS = 'E2E-LEAD: please create out.txt in this project.'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const say = (line) => console.log(`[e2e ${new Date().toISOString().slice(11, 19)}] ${line}`)
 
-const DRIVER = `import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-export const name = 'e2e-driver'
-export const inject = ['workCore']
-export function apply(ctx) {
-  const file = ${JSON.stringify(commands)}
-  const timer = setInterval(() => {
-    if (!existsSync(file)) return
-    const command = JSON.parse(readFileSync(file, 'utf8'))
-    rmSync(file)
-    ctx.workCore.adopt(command).then((project) => writeFileSync(file + '.done', JSON.stringify(project)), (error) => writeFileSync(file + '.done', JSON.stringify({ error: String(error?.stack ?? error) })))
-  }, 100)
-  ctx.effect(() => () => clearInterval(timer))
-}
-`
+const helper = driver(root)
 
 function decide(seen) {
   if (seen.all.includes('## Their words')) {
@@ -49,9 +37,10 @@ function decide(seen) {
 
 const rig = await startRig({
   root,
+  profile: 'web',
   decide,
   plugins: [{ name: '@soffits/dsh-work', dir: REPO }],
-  sources: { 'e2e-driver': DRIVER },
+  sources: { 'work-driver': helper.source },
   patch: [
     '- id: work-core',
     '  disabled: false',
@@ -59,13 +48,12 @@ const rig = await startRig({
     `    stateDir: ${state}`,
     '- id: work-worker-preset',
     '  disabled: false',
+    '- id: work-lead-preset',
+    '  disabled: false',
     '- id: work',
     '  disabled: true',
     '- insert:',
-    '    - id: agent-preset-registry',
-    "      name: '@deepseek-ai/dsh-agent-preset-registry'",
-    '    - id: e2e-driver',
-    '      name: e2e-driver',
+    ...helper.rows,
   ],
 })
 let failed = false
@@ -75,17 +63,11 @@ try {
   execFileSync('git', ['add', '-A'], { cwd: rig.work })
   execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', 'commit', '-q', '-m', 'start'], { cwd: rig.work })
 
-  const lead = await rig.session()
-  writeFileSync(commands, JSON.stringify({ session: lead, dir: rig.work }))
-  for (let waited = 0; !existsSync(`${commands}.done`); waited += 200) {
-    assert.ok(waited < 20_000, 'the core never adopted the project')
-    await sleep(200)
-  }
-  say('project adopted')
-  await rig.prompt(lead, 'E2E-LEAD: please create out.txt in this project.', 120_000)
-  say('lead turn ended')
+  const made = await helper.order({ op: 'create', dir: rig.work })
+  say(`project ${made.id === made.lead ? 'without a workspace' : 'on its workspace'}, lead ${made.lead}`)
+  await helper.order({ op: 'say', session: made.lead, text: WORDS })
   for (let waited = 0; !rig.calls.some((call) => call.decision.text === 'LEAD-SAW-DONE'); waited += 500) {
-    assert.ok(waited < 90_000, 'the lead never heard that the task was done')
+    assert.ok(waited < 120_000, 'the lead never heard that the task was done')
     await sleep(500)
   }
   say('lead was told')
@@ -98,7 +80,8 @@ try {
   const source = db.prepare('SELECT * FROM source').get()
   db.close()
   assert.equal(task.state, 'done')
-  assert.equal(source.text, 'E2E-LEAD: please create out.txt in this project.')
+  assert.equal(source.text, WORDS)
+  assert.notEqual(made.id, made.lead, 'the project is not on a workspace')
   assert.deepEqual(JSON.parse(task.sources), [source.id])
   assert.deepEqual(evidence, [1, 0])
   assert.deepEqual(events, ['project', 'dispatch', 'begin', 'brief', 'report', 'check', 'report', 'check', 'settle', 'post', 'wake'])
@@ -115,9 +98,12 @@ try {
   for (const name of ['work_dispatch', 'work_forward', 'work_post', 'work_board']) assert.ok(leadCall.toolNames.includes(name), `lead lacks ${name}`)
   for (const name of ['bash', 'write', 'edit', 'subagent', 'send_message', 'work_report']) assert.ok(!leadCall.toolNames.includes(name), `lead has ${name}`)
   for (const name of ['work_report', 'work_ask', 'work_post', 'work_board', 'bash', 'read']) assert.ok(workerCall.toolNames.includes(name), `worker lacks ${name}`)
-  for (const name of ['work_dispatch', 'work_forward', 'send_message']) assert.ok(!workerCall.toolNames.includes(name), `worker has ${name}`)
+  for (const name of ['work_dispatch', 'work_forward', 'send_message', 'subagent', 'ask_user_question']) assert.ok(!workerCall.toolNames.includes(name), `worker has ${name}`)
+  assert.match(leadCall.systemText, /You lead one project in this session/)
+  assert.match(workerCall.systemText, /You do one piece of work in this session/)
   say(`lead tools: ${leadCall.toolNames.join(', ')}`)
-  say(`worker first step: system ${workerCall.system} chars, ${workerCall.toolNames.length} tools, ${workerCall.toolChars} chars of schema`)
+  say(`worker tools: ${workerCall.toolNames.join(', ')}`)
+  say(`worker first step: system ${workerCall.system} chars, ${workerCall.toolNames.length} tools, ${workerCall.toolChars} chars of schema; lead: system ${leadCall.system} chars, ${leadCall.toolChars} chars of schema`)
   say('PASS')
 } catch (error) {
   failed = true
