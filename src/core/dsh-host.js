@@ -47,6 +47,16 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
   const kept = join(stateDir, 'kept')
   const landing = new Map()
 
+  async function compose({ cwd, preset }) {
+    const presets = ctx.get('agentPresets')
+    const usable = await presets?.resolve(preset)
+    if (usable?.broken !== undefined) throw new Error(`the preset ${preset} cannot be used: ${usable.broken}`)
+    const agent = await createSession(ctx, { cwd, preset, warn })
+    const composed = presets?.composedPreset(agent.ctx)
+    if (presets !== undefined && composed !== preset) throw new Error(`the session was made without the preset ${preset}${composed === undefined ? '' : ` (it has ${composed})`}`)
+    return agent
+  }
+
   async function signed(dir) {
     const name = await git(dir, ['config', 'user.name']).catch(() => '')
     return name === '' ? IDENTITY : []
@@ -84,7 +94,10 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
     },
 
     async lead({ dir }) {
-      return sessionIdOf(await createSession(ctx, { cwd: dir, preset: config.leadPreset, warn }))
+      const agent = await compose({ cwd: dir, preset: config.leadPreset })
+      const standard = agent.model.current() === undefined ? defaultModelOf(ctx) : undefined
+      if (standard !== undefined) await selectSessionModel(ctx, agent, standard)
+      return sessionIdOf(agent)
     },
 
     async place({ session, dir }) {
@@ -121,7 +134,7 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
     async open({ project, task, attempt }) {
       const selection = task.route ? parseRoute(task.route) : (await sessionModelOf(ctx, project.lead)) ?? defaultModelOf(ctx)
       if (task.route) await routed(selection.provider)
-      const agent = await createSession(ctx, { cwd: attempt.dir, preset: config.workerPreset, warn })
+      const agent = await compose({ cwd: attempt.dir, preset: config.workerPreset })
       const session = sessionIdOf(agent)
       const workspace = ctx.get('workspaceRegistry')?.list().find((entry) => entry.id === project.id)
       if (workspace !== undefined) await workspace.attachSession(session)
