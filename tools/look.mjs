@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { startRig } from '@soffits/dsh-plugin-sdk/rig'
+
+const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
+const SDK = dirname(dirname(fileURLToPath(import.meta.resolve('@soffits/dsh-plugin-sdk/rig'))))
+const root = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'dsh-work-look-'))
+mkdirSync(root, { recursive: true })
+const state = join(root, 'state')
+const commands = join(root, 'command.json')
+const boardFile = join(root, 'board.mjs')
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const say = (line) => console.log(`[look ${new Date().toISOString().slice(11, 19)}] ${line}`)
+
+const DRIVER = `import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { defaultModelOf, resolveAgent, selectSessionModel, sessionModelOf } from '@soffits/dsh-plugin-sdk/channel'
+export const name = 'look-driver'
+export const inject = ['workCore']
+export function apply(ctx) {
+  const file = ${JSON.stringify(commands)}
+  const run = async (command) => {
+    if (command.op === 'create') return ctx.workCore.create({ dir: command.dir })
+    const agent = await resolveAgent(ctx, command.session)
+    const selection = (await sessionModelOf(ctx, command.session)) ?? defaultModelOf(ctx)
+    if (selection !== undefined) await selectSessionModel(ctx, agent, selection)
+    agent.followup({ id: randomUUID(), role: 'user', content: [{ type: 'text', text: command.text }], source: { kind: 'user', principal: { name: command.person } } })
+    return { sent: true }
+  }
+  const wait = { name: 'look_wait', description: 'Keep working for a while.', parameters: { type: 'object', properties: {}, additionalProperties: false }, output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'still working' }] }, execute: () => new Promise((resolve) => setTimeout(() => resolve({ ok: true }), 240000)) }
+  const give = (agent) => { agent.ctx.effect(() => agent.ctx.tools.register(wait), 'look: wait') }
+  ctx.on('agent/created', ({ agent }) => give(agent))
+  const timer = setInterval(() => {
+    if (!existsSync(file)) return
+    const command = JSON.parse(readFileSync(file, 'utf8'))
+    rmSync(file)
+    run(command).then((result) => writeFileSync(file + '.done', JSON.stringify(result)), (error) => writeFileSync(file + '.done', JSON.stringify({ error: String(error?.stack ?? error) })))
+  }, 100)
+  ctx.effect(() => () => clearInterval(timer))
+}
+`
+
+const day = new Date().toISOString().slice(0, 10)
+const BOARD = `const args = process.argv.slice(2)
+const said = (time, author, text) => ({ time: '${day}T' + time + ':00Z', author, text })
+const open = [
+  { number: '31', kind: 'issue', title: 'Renew the domain before it lapses', status: 'needs-owner', participants: ['owner'], next: '${day}', labels: ['site'], created: '${day}', comments: [said('08:10', 'owner', 'Which registrar holds it now?')] },
+  { number: '28', kind: 'issue', title: 'Photo archive: sort 2019 by trip', status: 'doing', participants: ['owner'], labels: ['photos'], created: '${day}', comments: [said('07:40', 'owner', 'Start with the summer folder.')] },
+  { number: '25', kind: 'issue', title: 'Quarterly numbers for the workshop', status: 'waiting', participants: ['owner'], labels: [], created: '${day}', comments: [] },
+]
+const topics = [{ id: 'general', number: 1, kind: 'topic', title: 'general', created: '${day}', participants: ['owner'], comments: [said('07:00', 'owner', 'Morning.')] }]
+if (args[0] === 'agents') console.log('[]')
+else if (args[0] === 'list') console.log(JSON.stringify({ today: '${day}', entries: args.includes('--topics') ? topics : args.includes('--closed') || args.includes('--rooms') ? [] : open }))
+else console.log(JSON.stringify({ deliveries: [] }))
+`
+
+const TASKS = [
+  { key: 'Node 22', title: 'Bump the build to Node 22', task: 'Raise the build and its CI image to Node 22.', areas: ['package.json', '.ci'], done_when: 'The build runs on Node 22.', check: 'true', report: 'What you raised and what you ran.' },
+  { key: 'dark theme', title: 'Dark theme for the docs pages', task: 'Give the docs pages a dark theme that follows the system setting.', areas: ['docs/theme'], done_when: 'The docs follow the system theme.', check: 'true', report: 'Which pages you looked at in both themes.' },
+  { key: 'inline', title: 'Inline the CSS at build time', task: 'Try inlining the critical CSS at build time.', areas: ['build'], done_when: 'Pages render without a separate CSS request.', check: 'false', report: 'Page sizes before and after.' },
+  { key: 'sitemap', title: 'Rewrite the sitemap builder', task: 'Rebuild the sitemap from the new routes table.', areas: ['src/sitemap'], done_when: 'Every public route is in the sitemap once.', check: 'true', report: 'How many routes, and which you left out.' },
+  { key: 'thumbnails', title: 'Move the image pipeline to sharp', task: 'Replace the old resizer with sharp for thumbnails.', areas: ['src/images'], done_when: 'Thumbnails come out of sharp.', check: 'true', report: 'Sizes and formats you produce.' },
+  { key: 'redirects', title: 'Redirects for the old blog paths', task: 'Add redirects from the old blog paths to the new ones.', areas: ['src/sitemap/redirects.json'], done_when: 'Every old blog path answers with a redirect.', check: 'true', report: 'How many paths you mapped.' },
+]
+const BANK = { key: 'split rows', title: 'Import bank CSV with split rows', task: 'Read the bank export, split rows included.', areas: ['src/import'], done_when: 'A split row imports as its parts.', check: 'true', report: 'Which bank formats you tried.' }
+
+const once = (seen, steps) => steps.find(([name]) => !seen.called.includes(name))?.[1]
+const worker = {
+  'Node 22': (seen) => once(seen, [['work_report', { tool: ['work_report', { state: 'pass', changed: 'package.json, .ci/image', checked: 'the build on Node 22' }] }]]) ?? { text: 'Raised to Node 22.' },
+  'dark theme': (seen) => once(seen, [['work_report', { tool: ['work_report', { state: 'issues', changed: 'docs/theme/dark.css', checked: 'three pages in both themes', open: 'Code samples keep a light background.' }] }]]) ?? { text: 'Theme written, one thing open.' },
+  inline: (seen) => once(seen, [
+    ['work_post', { tool: ['work_post', { kind: 'dead-end', text: 'Tried inlining the CSS at build time: pages got 40% larger, backed out.' }] }],
+    ['work_report', { tool: ['work_report', { state: 'pass', changed: 'nothing kept', checked: 'page sizes' }] }],
+  ]) ?? { text: 'Backed out.' },
+  sitemap: (seen) => once(seen, [['work_post', { tool: ['work_post', { kind: 'finding', text: 'The routes table lists 212 public routes; 9 of them are aliases of each other.' }] }]]) ?? { tool: ['look_wait', {}] },
+  thumbnails: (seen) => once(seen, [
+    ['work_post', { tool: ['work_post', { kind: 'finding', text: 'sharp 0.34 drops the libvips flag we used; the resize options moved to `fit`.' }] }],
+    ['work_ask', { tool: ['work_ask', { question: 'The old thumbnails are 320 px wide. Keep that width, or go to 480 as the new layout uses?', options: ['Keep 320', 'Use 480', 'Both'] }] }],
+  ]) ?? { text: 'Waiting for the width.' },
+  redirects: () => ({ tool: ['look_wait', {}] }),
+  'split rows': (seen) => once(seen, [['work_ask', { tool: ['work_ask', { question: 'The check needs the network to fetch the rate table. Allow it for this task?', options: ['Allow', 'No'] }] }]]) ?? { text: 'Waiting for the answer.' },
+}
+
+const fields = ({ key: _key, ...task }) => task
+
+function decide(seen) {
+  const brief = seen.all.includes('## Their words')
+  const key = brief ? [...TASKS, BANK].find((task) => seen.all.includes(`What: ${task.task}`))?.key : undefined
+  if (seen.toolNames.length === 0) return { text: key ? [...TASKS, BANK].find((task) => task.key === key).title : seen.all.includes('bank') ? 'Bank imports' : seen.all.includes('new layout') ? 'Site on the new layout' : 'Notes' }
+  if (key !== undefined) return worker[key](seen)
+  const given = seen.called.filter((name) => name === 'work_dispatch').length
+  if (seen.all.includes('bank')) return given === 0 ? { tool: ['work_dispatch', fields(BANK)] } : { text: 'One piece is out.' }
+  if (seen.all.includes('new layout')) {
+    if (given < TASKS.length) return { tool: ['work_dispatch', fields(TASKS[given])] }
+    if (!seen.called.includes('work_post')) return { tool: ['work_post', { kind: 'note', text: 'The sitemap and the image pipeline touch different folders; both run now. The redirects wait for the sitemap.' }] }
+    return { text: 'Six pieces are out.' }
+  }
+  return { text: 'Nothing to do yet.' }
+}
+
+writeFileSync(boardFile, BOARD)
+const rig = await startRig({
+  root,
+  profile: 'web',
+  decide,
+  plugins: [{ name: '@soffits/dsh-work', dir: REPO }, { name: '@soffits/dsh-plugin-sdk', dir: SDK }],
+  sources: { 'look-driver': DRIVER },
+  patch: [
+    '- id: work',
+    '  config:',
+    `    command: [${JSON.stringify(process.execPath)}, ${JSON.stringify(boardFile)}]`,
+    `    dataDir: ${join(root, 'marks')}`,
+    '    names:',
+    '      owner: Mara',
+    '- id: work-core',
+    '  disabled: false',
+    '  config:',
+    `    stateDir: ${state}`,
+    '- id: work-worker-preset',
+    '  disabled: false',
+    '- id: work-lead-preset',
+    '  disabled: false',
+    '- insert:',
+    '    - id: look-driver',
+    '      name: look-driver',
+  ],
+})
+
+async function command(value, waitMs = 60_000) {
+  rmSync(`${commands}.done`, { force: true })
+  writeFileSync(commands, JSON.stringify(value))
+  for (let waited = 0; !existsSync(`${commands}.done`); waited += 200) {
+    if (waited > waitMs) throw new Error(`the driver did not answer ${value.op}`)
+    await sleep(200)
+  }
+  const result = JSON.parse(readFileSync(`${commands}.done`, 'utf8'))
+  if (result.error) throw new Error(result.error)
+  return result
+}
+
+function repo(name) {
+  const dir = join(root, 'code', name)
+  mkdirSync(dir, { recursive: true })
+  execFileSync('git', ['init', '-q'], { cwd: dir })
+  writeFileSync(join(dir, 'README.md'), `${name}\n`)
+  execFileSync('git', ['add', '-A'], { cwd: dir })
+  execFileSync('git', ['-c', 'user.name=look', '-c', 'user.email=look@example.invalid', 'commit', '-q', '-m', 'start'], { cwd: dir })
+  return dir
+}
+
+try {
+  say(`web at ${rig.url}`)
+  const atlas = await command({ op: 'create', dir: repo('atlas-site') })
+  const ledger = await command({ op: 'create', dir: repo('ledger-tools') })
+  await command({ op: 'create', dir: repo('field-notes') })
+  await command({ op: 'prompt', session: atlas.lead, person: 'Mara', text: 'Move the site to the new layout: sitemap, images, docs theme, Node 22. Keep the old URLs alive for a year.' })
+  await command({ op: 'prompt', session: ledger.lead, person: 'Mara', text: 'Import the bank exports, split rows included.' })
+  writeFileSync(join(root, 'look.json'), JSON.stringify({ url: rig.url, atlas: atlas.id, ledger: ledger.id, pid: process.pid }))
+  say(`seeded; projects ${atlas.id} and ${ledger.id}; details in ${join(root, 'look.json')}; stop with SIGTERM`)
+  const dump = setInterval(() => writeFileSync(join(root, 'calls.json'), JSON.stringify(rig.calls.map((call) => ({ decision: call.decision, tools: call.toolNames })))), 5000)
+  await new Promise((resolve) => { process.once('SIGTERM', resolve); process.once('SIGINT', resolve) })
+  clearInterval(dump)
+} catch (error) {
+  console.error(error)
+  say(`model calls: ${rig.calls.map((call) => call.decision.text ?? call.decision.tool?.[0]).join(' > ')}`)
+  process.exitCode = 1
+} finally {
+  await rig.close()
+  say(`left ${root}`)
+}

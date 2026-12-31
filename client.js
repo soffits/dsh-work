@@ -2,7 +2,7 @@ window.__ModuleLoader__.load({
   id: '@soffits/dsh-work',
   factory(require) {
     const React = require('react')
-    const { Button, Pill, Tag, StateDot, SegmentedTabs, SegmentedControl, MarkdownText, IconChevronLeftOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCheckCircleOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives')
+    const { Button, Pill, Tag, StateDot, SegmentedTabs, SegmentedControl, MarkdownText, Input, Modal, PathLabel, IconPlusOutlineRegular, IconBranchOutlineRegular, IconChevronLeftOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCheckCircleOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
     const { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore, Fragment } = React
 
@@ -14,6 +14,12 @@ window.__ModuleLoader__.load({
     const TONE = { 'needs-owner': 'warn', doing: 'accent', waiting: 'muted', done: 'ok' }
     const TILE = { 'needs-owner': ['circle-alert', 'warn'], doing: ['activity', 'accent'], waiting: ['hourglass', 'muted'], done: ['circle-check', 'ok'] }
     const TAG = { 'needs-owner': 'warning', doing: 'info', waiting: 'neutral', paused: 'quiet', closed: 'success' }
+    const TASK_ORDER = ['running', 'review', 'blocked', 'queued', 'failed', 'done']
+    const TASK_TONE = { running: 'ok', review: 'accent', blocked: 'warn', queued: 'muted', failed: 'bad', done: 'ok' }
+    const TASK_TAG = { running: 'success', review: 'info', blocked: 'warning', queued: 'neutral', failed: 'danger', done: 'quiet' }
+    const POST_TAG = { finding: 'info', 'dead-end': 'warning', note: 'neutral' }
+    const FEED_SHOWN = 30
+    const DONE_SHOWN = 3
     const api = path => new URL(`api/work/${path}`, document.baseURI).href
 
     const CSS = `
@@ -104,7 +110,67 @@ button.wk-section{cursor:pointer;min-height:36px}
 .wk-placeholder{display:grid;place-items:center;height:100%;color:var(--dsw-alias-label-tertiary)}
 .wk-sideIcon{position:relative;display:inline-flex}
 .wk-sideBadge{position:absolute;top:-5px;right:-8px;min-width:14px;height:14px;padding:0 3px;box-sizing:border-box;border-radius:7px;background:var(--dsw-alias-state-error-primary);color:#fff;font-size:9px;font-weight:600;line-height:14px;text-align:center;pointer-events:none}
+.wk-tabCount[data-alert=warn],.wk-badge[data-alert=warn],.wk-sideBadge[data-alert=warn]{background:var(--dsw-alias-state-warn-primary)}
+.wk-projects{padding:4px clamp(16px,3vw,40px) 40px}
+.wk-h{display:flex;align-items:center;gap:8px;min-height:28px;margin:0 0 8px;font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-secondary)}
+.wk-grow{flex:1}
+.wk-asks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px;margin-bottom:16px}
+.wk-ask{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;padding:10px 12px;border:.5px solid var(--dsw-alias-border-l2);border-left:3px solid var(--dsw-alias-state-warn-primary);border-radius:12px;background:var(--dsw-alias-bg-base)}
+.wk-askTop{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.wk-askTop b{font-weight:500;color:var(--dsw-alias-label-primary)}
+.wk-askText{margin:0;white-space:pre-wrap}
+.wk-askOptions{display:flex;flex-wrap:wrap;gap:6px}
+.wk-askAnswer{display:flex;align-items:center;gap:6px}
+.wk-askAnswer>:first-child{flex:1;min-width:0}
+.wk-askError{margin:0;font-size:13px;color:var(--dsw-alias-state-error-primary)}
+.wk-pj{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:16px;align-items:start}
+.wk-pjList{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px;border-radius:14px;background:var(--dsw-alias-bg-layer-1)}
+.wk-pjRow{display:flex;align-items:flex-start;border:.5px solid transparent;border-radius:12px;transition:background-color .12s,border-color .12s}
+.wk-pjRow[data-active]{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base)}
+@media (hover:hover){.wk-pjRow:not([data-active]):hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.wk-pjOpen{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:10px 4px 10px 12px;border:0;border-radius:12px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:transform .12s}
+.wk-pjOpen:active{transform:scale(.985)}
+.wk-pjName{display:flex;align-items:center;gap:8px;font-weight:500}
+.wk-pjName>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk-pjLead{flex:none;margin:6px 6px 0 0}
+.wk-path{display:block;min-width:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.wk-counts{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.wk-counts>span{display:inline-flex;align-items:center;gap:4px}
+.wk-pjPage{min-width:0}
+.wk-pjHead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:12px}
+.wk-pjHead h2{margin:0;font-size:17px;line-height:24px;font-weight:500}
+.wk-pjHead>div{flex:1;min-width:0}
+.wk-pjCols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
+.wk-pjCol{min-width:0}
+.wk-tasks{margin:0;padding:0;list-style:none;border:.5px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-base);overflow:hidden}
+.wk-task{display:flex;flex-direction:column;gap:4px;padding:9px 12px;border-bottom:.5px solid var(--dsw-alias-border-l2)}
+.wk-task:last-child{border-bottom:0}
+.wk-taskTop{display:flex;align-items:flex-start;gap:8px}
+.wk-taskId{flex:none;font-size:12px;line-height:22px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}
+.wk-taskTitle{flex:1;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+@media (hover:hover){.wk-taskTitle:hover{color:var(--dsw-alias-state-business-primary)}}
+.wk-taskMeta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.wk-mono{font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:12px}
+.wk-taskNone{color:var(--dsw-alias-state-error-primary)}
+.wk-taskHeld{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;line-height:20px;color:var(--dsw-alias-state-warn-primary)}
+.wk-taskHeld>span{flex:1;min-width:12ch}
+.wk-taskMore{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:4px 0 0;font-size:13px;line-height:20px}
+.wk-taskMore dt{color:var(--dsw-alias-label-tertiary)}
+.wk-taskMore dd{min-width:0;margin:0;white-space:pre-wrap}
+.wk-feed{display:flex;flex-direction:column;gap:10px}
+.wk-feedWho{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
+.wk-fold{display:block;width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;white-space:pre-wrap;cursor:pointer}
+.wk-fold:not([data-open]){display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.wk-say{margin-top:10px}
+.wk-startList{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
+.wk-startRow{display:flex;flex-direction:column;min-width:0;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l2);border-radius:10px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color .12s,transform .12s}
+@media (hover:hover){.wk-startRow:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.wk-startRow:active{transform:scale(.985)}
+.wk-rowMark{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:5px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font-size:10px;font-weight:600;line-height:16px;white-space:nowrap}
+.wk-rowMark[data-lead]{padding:0 3px;background:var(--dsw-alias-state-business-primary);color:#fff}
+.wk-rowNote{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 /* Chrome is not selectable; titles, steps and message text are. */
+.wk-h,.wk-askTop,.wk-counts,.wk-pjName,.wk-path,.wk-taskId,.wk-taskMeta,.wk-taskMore dt,.wk-feedWho,.wk-rowMark,.wk-rowNote,.wk-startRow{-webkit-user-select:none;user-select:none}
 .wk-columnHead,.wk-liveItem,.wk-cardTop,.wk-cardMeta,.wk-n,.wk-section,.wk-facts dt,.wk-chip,.wk-tabCount,.wk-badge,.wk-sideIcon,.wk-who,.wk-jumps,.wk-listTools,.wk-canvasToggle,.wk-target,.wk-roomNumber{-webkit-user-select:none;user-select:none}
 .wk-card img,.wk-page svg{-webkit-user-drag:none}
 @media (width<=760px){
@@ -118,12 +184,17 @@ button.wk-section{cursor:pointer;min-height:36px}
 .wk-roomHead{padding:10px 12px}
 .wk-canvasBody{max-height:24vh}
 .wk-jumps{right:12px}
+.wk-projects{padding:0 12px 32px}
+.wk-pj,.wk-pjCols{grid-template-columns:minmax(0,1fr)}
+.wk-projects[data-open] .wk-pjList,.wk-projects[data-open]>.wk-askStrip{display:none}
+.wk-pjHead{position:sticky;top:0;z-index:1;padding:8px 0;margin-bottom:4px;background:var(--dsw-alias-bg-base)}
+.wk-pjCol>.wk-h{display:none}
 }
-@media (width<=760px),(pointer:coarse){.wk-page button:not(.wk-card):not(.uk-convo):not(.wk-step):not(.wk-who),.wk-chip{min-height:40px}.wk-liveItem{min-height:40px}.wk-liveSession,.wk-liveIssue{min-height:38px}.wk-who{min-height:28px}.wk-chip{padding:0 12px}}
-@media (prefers-reduced-motion:reduce){.wk-card,.wk-chip,.wk-column{transition:none}.wk-card:active,.wk-chip:active{transform:none}}
+@media (width<=760px),(pointer:coarse){.wk-page button:not(.wk-card):not(.uk-convo):not(.wk-step):not(.wk-who):not(.wk-taskTitle):not(.wk-fold),.wk-chip{min-height:40px}.wk-taskTitle,.wk-fold{min-height:28px}.wk-liveItem{min-height:40px}.wk-liveSession,.wk-liveIssue{min-height:38px}.wk-who{min-height:28px}.wk-chip{padding:0 12px}}
+@media (prefers-reduced-motion:reduce){.wk-card,.wk-chip,.wk-column,.wk-pjRow,.wk-pjOpen,.wk-startRow{transition:none}.wk-card:active,.wk-chip:active,.wk-pjOpen:active,.wk-startRow:active{transform:none}}
 `
 
-    const shared = { kit: null, workspace: null, mentions: 0, linked: null, version: 0, liveVersion: 0 }
+    const shared = { kit: null, workspace: null, mentions: 0, questions: 0, roles: [], coreOn: false, t: null, selectPanel: null, linked: null, version: 0, liveVersion: 0 }
     const listeners = new Set()
     const emit = () => { for (const listener of listeners) listener() }
     const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener) }
@@ -141,8 +212,11 @@ button.wk-section{cursor:pointer;min-height:36px}
 
     async function refreshBadge() {
       try {
-        const { mentions } = await call('summary')
-        if (mentions !== shared.mentions) { shared.mentions = mentions; emit() }
+        const { mentions, questions = 0, roles = [], core = false } = await call('summary')
+        const sameRoles = JSON.stringify(roles) === JSON.stringify(shared.roles)
+        if (mentions === shared.mentions && questions === shared.questions && core === shared.coreOn && sameRoles) return
+        Object.assign(shared, { mentions, questions, coreOn: core, roles: sameRoles ? shared.roles : roles })
+        emit()
       } catch {
       }
     }
@@ -528,6 +602,289 @@ button.wk-section{cursor:pointer;min-height:36px}
               })]))
     }
 
+    const dotOf = state => (state === 'running' ? 'ongoing' : state === 'idle' ? 'done' : 'idle')
+    const dotStyle = (kit, state) => (state === 'done' ? { background: 'none', boxShadow: `inset 0 0 0 1.5px ${kit.toneColor('ok')}` } : { background: kit.toneColor(TASK_TONE[state] ?? 'muted') })
+
+    function StateCounts({ states, kit, t }) {
+      const shown = TASK_ORDER.filter(state => states[state] > 0)
+      return h('span', { className: 'wk-counts' }, shown.length === 0
+        ? t('project.noTasks')
+        : shown.map(state => h('span', { key: state }, h('span', { className: 'wk-dot', style: dotStyle(kit, state) }), t(`count.${state}`, { n: states[state] }))))
+    }
+
+    function AskCard({ ask, t, cross }) {
+      const [draft, setDraft] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const send = async text => {
+        setBusy(true)
+        setError(null)
+        try {
+          await call('core/answer', { ask: ask.id, text })
+          changed()
+        } catch (reason) {
+          setError(reason.message)
+          setBusy(false)
+        }
+      }
+      return h('form', { className: 'wk-ask', onSubmit: event => { event.preventDefault(); if (draft.trim() !== '') send(draft) } },
+        h('span', { className: 'wk-askTop' }, cross && h('b', null, ask.projectName), h('span', null, `t${ask.task} ${ask.title}`)),
+        h('p', { className: 'wk-askText' }, ask.question),
+        ask.options.length > 0 && h('div', { className: 'wk-askOptions' }, ask.options.map(option => h(Button, { key: option, type: 'button', variant: 'outline', size: 'sm', disabled: busy, onClick: () => send(option) }, option))),
+        h('div', { className: 'wk-askAnswer' },
+          h(Input, { value: draft, onChange: event => setDraft(event.target.value), placeholder: t('ask.answer'), 'aria-label': t('ask.answer'), disabled: busy }),
+          h(Button, { type: 'submit', variant: 'primary', size: 'sm', disabled: busy || draft.trim() === '' }, t('ask.send'))),
+        error && h('p', { className: 'wk-askError', role: 'alert' }, error))
+    }
+
+    function AskStrip({ asks, t, cross }) {
+      if (asks.length === 0) return null
+      return h('section', { className: 'wk-askStrip', 'aria-label': t('ask.title') },
+        h('div', { className: 'wk-h' }, t('ask.title'), h('span', { className: 'wk-n', 'data-tone': 'warn' }, asks.length)),
+        h('div', { className: 'wk-asks' }, asks.map(ask => h(AskCard, { key: ask.id, ask, t, cross }))))
+    }
+
+    function ProjectList({ core, kit, t, open, onOpen, onStart }) {
+      return h('nav', { className: 'wk-pjList', 'aria-label': t('view.projects') },
+        h('div', { className: 'wk-h' }, t('view.projects'), h('span', { className: 'wk-n' }, core.projects.length), h('span', { className: 'wk-grow' }),
+          h(Button, { variant: 'ghost', size: 'sm', onClick: onStart }, h(IconPlusOutlineRegular, { size: 14 }), t('project.new'))),
+        core.projects.length === 0 && h('p', { className: 'wk-note' }, t('empty.projects')),
+        core.projects.map(project => h('div', { key: project.id, className: 'wk-pjRow', 'data-active': open === project.id ? 'true' : undefined },
+          h('button', { type: 'button', className: 'wk-pjOpen', 'aria-current': open === project.id ? 'true' : undefined, onClick: () => onOpen(project.id) },
+            h('span', { className: 'wk-pjName' }, h('span', null, project.name), project.questions > 0 && h('span', { className: 'wk-badge', 'data-alert': 'warn' }, project.questions)),
+            h(PathLabel, { path: project.dir, className: 'wk-path' }),
+            h(StateCounts, { states: project.states, kit, t })),
+          h(Button, {
+            variant: 'ghost', size: 'sm', className: 'wk-pjLead', title: t('project.lead'), 'aria-label': `${t('project.lead')}: ${project.name}`,
+            onClick: () => openSession(project.lead.id), disabled: !shared.workspace,
+          }, h(StateDot, { state: dotOf(project.lead.state) }), h(kit.Icon, { name: 'message-square', size: 14 })))))
+    }
+
+    function WorkerChip({ task, attempt, t }) {
+      const route = attempt.route ?? t('route.lead')
+      if (!attempt.session) return h('span', { className: 'wk-taskNone' }, attempt.reason || t('worker.none'))
+      const name = attempt.session.title ? `t${task.id} · ${attempt.session.title}` : `t${task.id}`
+      return h('button', { type: 'button', className: 'wk-chip', title: t('openSession', { name }), 'aria-label': t('openSession', { name }), onClick: () => openSession(attempt.session.id), disabled: !shared.workspace },
+        h(StateDot, { state: dotOf(attempt.session.state) }), h('span', null, route))
+    }
+
+    function TaskRow({ task, kit, t }) {
+      const [more, setMore] = useState(false)
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const attempts = [...task.attempts].reverse()
+      const last = attempts[0]
+      const land = async () => {
+        setBusy(true)
+        setError(null)
+        try {
+          await call('core/land', { task: task.id })
+          changed()
+        } catch (reason) {
+          setError(reason.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+      const waits = task.waiting?.task ? t('task.waitsTask', { n: task.waiting.task }) : task.waiting?.width ? t('task.waitsWidth', { n: task.waiting.width }) : null
+      return h('li', { className: 'wk-task' },
+        h('div', { className: 'wk-taskTop' },
+          h('span', { className: 'wk-taskId' }, `t${task.id}`),
+          h('button', { type: 'button', className: 'wk-taskTitle', 'aria-expanded': more, onClick: () => setMore(value => !value) }, task.title),
+          task.question !== null ? h(Tag, { tone: 'warning' }, t('task.asked')) : h(Tag, { tone: TASK_TAG[task.state] ?? 'neutral' }, t(`task.${task.state}`))),
+        h('div', { className: 'wk-taskMeta' },
+          h('span', { className: 'wk-mono' }, task.areas.join(', ')),
+          attempts.map(attempt => h(WorkerChip, { key: attempt.id, task, attempt, t })),
+          last?.check && h(Tag, { tone: last.check.exit === 0 ? 'success' : 'danger' }, t('task.check', { n: last.check.exit })),
+          task.landed && h('span', { className: 'wk-mono', title: task.landed }, h(IconBranchOutlineRegular, { size: 12 }), ' ', task.landed.slice(0, 7)),
+          waits && h('span', null, waits),
+          task.updated && h(kit.TimeAgo, { at: task.updated })),
+        task.state === 'review' && h('div', { className: 'wk-taskHeld' },
+          h('span', null, task.held ? t('task.held', { reason: task.held }) : last?.report === 'issues' ? t('task.issues') : t('task.waitsReview')),
+          h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: land }, t('task.land'))),
+        error && h('p', { className: 'wk-askError', role: 'alert' }, error),
+        more && h('dl', { className: 'wk-taskMore' },
+          h('dt', null, t('task.what')), h('dd', null, task.task),
+          h('dt', null, t('task.doneWhen')), h('dd', null, task.doneWhen),
+          h('dt', null, t('task.checkCommand')), h('dd', { className: 'wk-mono' }, task.check)))
+    }
+
+    function TaskList({ tasks, kit, t }) {
+      const [all, setAll] = useState(false)
+      const sorted = useMemo(() => [...tasks].sort((a, b) => TASK_ORDER.indexOf(a.state) - TASK_ORDER.indexOf(b.state) || String(b.updated).localeCompare(String(a.updated))), [tasks])
+      const open = sorted.filter(task => task.state !== 'done')
+      const done = sorted.filter(task => task.state === 'done')
+      const shown = all ? done : done.slice(0, DONE_SHOWN)
+      if (tasks.length === 0) return h('p', { className: 'wk-note' }, t('empty.tasks'))
+      return h(Fragment, null,
+        h('ul', { className: 'wk-tasks' }, [...open, ...shown].map(task => h(TaskRow, { key: task.id, task, kit, t }))),
+        done.length > DONE_SHOWN && h(Button, { variant: 'ghost', size: 'sm', className: 'wk-more', onClick: () => setAll(value => !value) }, all ? t('less') : t('more', { n: done.length - DONE_SHOWN })))
+    }
+
+    function FeedRow({ row, page, me, kit, t }) {
+      const [open, setOpen] = useState(false)
+      const who = row.who
+      const task = who.kind === 'task' ? page.tasks.find(item => item.id === who.task) : null
+      const session = who.kind === 'lead' ? page.project.lead : task?.attempts.at(-1)?.session ?? null
+      const label = who.kind === 'lead' ? t('who.lead') : who.kind === 'task' ? `t${who.task}` : who.kind === 'program' ? t('who.program') : who.label
+      const mine = who.kind === 'person' && row.kind !== 'said' && me.includes(who.label)
+      const author = h('span', { className: 'wk-feedWho' },
+        !mine && h('button', { type: 'button', className: 'wk-who', disabled: !session?.id || !shared.workspace, onClick: () => openSession(session.id), title: session?.id ? t('openSession', { name: label }) : undefined },
+          who.kind !== 'person' && h(kit.Icon, { name: who.kind === 'lead' ? 'crown' : who.kind === 'program' ? 'flag' : 'bot', size: 13 }), label),
+        row.kind === 'said' ? h(Tag, { tone: 'outline' }, row.to === 'lead' || row.to === null ? t('post.saidLead') : t('post.saidTask', { n: row.to })) : h(Tag, { tone: POST_TAG[row.kind] ?? 'quiet' }, t(`post.${row.kind}`)),
+        row.task !== null && who.kind !== 'task' && h('span', { className: 'wk-n' }, `t${row.task}`))
+      const folded = row.kind === 'report' || row.kind === 'notice'
+      return h(kit.ChatBubble, { side: mine ? 'end' : 'start', author, time: row.at },
+        folded
+          ? h('button', { type: 'button', className: 'wk-fold', 'data-open': open ? 'true' : undefined, 'aria-expanded': open, onClick: () => setOpen(value => !value) }, row.text)
+          : h(kit.MentionText, { text: row.text, me }))
+    }
+
+    function BoardFeed({ page, me, kit, t }) {
+      const [all, setAll] = useState(false)
+      const [draft, setDraft] = useState('')
+      const [sending, setSending] = useState(false)
+      const [error, setError] = useState(null)
+      const rows = all ? page.feed : page.feed.slice(-FEED_SHOWN)
+      const candidates = useMemo(() => [
+        { token: 'lead', label: t('who.lead'), kind: 'session', state: dotOf(page.project.lead.state) },
+        ...page.tasks.filter(task => task.state === 'running').map(task => ({ token: `t${task.id}`, label: `t${task.id}`, detail: task.title, kind: 'session', state: 'ongoing' })),
+      ], [page, t])
+      const send = async () => {
+        setSending(true)
+        setError(null)
+        try {
+          await call('core/say', { project: page.project.id, text: draft })
+          setDraft('')
+          changed()
+        } catch (reason) {
+          setError(t('sendFailed', { message: reason.message }))
+        } finally {
+          setSending(false)
+        }
+      }
+      let day = ''
+      return h(Fragment, null,
+        page.feed.length > rows.length && h(Button, { variant: 'ghost', size: 'sm', className: 'wk-more', onClick: () => setAll(true) }, t('feed.earlier', { n: page.feed.length - rows.length })),
+        h('div', { className: 'wk-feed', role: 'log', 'aria-live': 'polite' },
+          rows.length === 0 && h('p', { className: 'wk-note' }, t('empty.feed')),
+          rows.flatMap(row => {
+            const thisDay = new Date(row.at).toDateString()
+            const divider = thisDay === day ? [] : [h(kit.ChatDivider, { key: `day-${thisDay}` }, h(kit.DayLabel, { at: row.at }))]
+            day = thisDay
+            return [...divider, h(FeedRow, { key: row.id, row, page, me, kit, t })]
+          })),
+        h('div', { className: 'wk-say' }, h(kit.Composer, { value: draft, onChange: setDraft, onSend: send, candidates, recipients: null, placeholder: t('feed.placeholder', { project: page.project.name }), sending, error })))
+    }
+
+    function ProjectPage({ id, me, kit, t, narrow, onBack }) {
+      const version = useShared(s => s.liveVersion)
+      const [page, setPage] = useState(null)
+      const [error, setError] = useState(null)
+      const [part, setPart] = useState('tasks')
+      useEffect(() => {
+        let live = true
+        call(`core/project?id=${encodeURIComponent(id)}`).then(body => { if (live) { setPage(body); setError(null) } }, reason => { if (live) setError(reason.message) })
+        return () => { live = false }
+      }, [id, version])
+      const back = narrow && h(Button, { variant: 'ghost', size: 'sm', 'aria-label': t('back'), onClick: onBack }, h(IconChevronLeftOutlineRegular, { size: 18 }))
+      if (error) return h('section', { className: 'wk-pjPage' }, back, h('p', { className: 'wk-error', role: 'alert' }, t('error', { message: error })))
+      if (!page) return h('section', { className: 'wk-pjPage' }, back, h('p', { className: 'wk-empty', role: 'status' }, t('loading')))
+      const lead = page.project.lead
+      const tasks = h('div', { className: 'wk-pjCol' }, h('div', { className: 'wk-h' }, t('project.tasks'), h('span', { className: 'wk-n' }, page.tasks.length)), h(TaskList, { tasks: page.tasks, kit, t }))
+      const board = h('div', { className: 'wk-pjCol' }, h('div', { className: 'wk-h' }, t('project.board')), h(BoardFeed, { page, me, kit, t }))
+      return h('section', { className: 'wk-pjPage', 'aria-label': page.project.name },
+        h('header', { className: 'wk-pjHead' },
+          back,
+          h('div', null, h('h2', null, page.project.name), h(PathLabel, { path: page.project.dir, className: 'wk-path' })),
+          h(Button, { variant: 'outline', size: 'sm', onClick: () => openSession(lead.id), disabled: !shared.workspace, title: lead.title ?? undefined },
+            h(StateDot, { state: dotOf(lead.state) }), t('project.lead'))),
+        narrow && h(AskStrip, { asks: page.questions, t, cross: false }),
+        narrow && h('div', { className: 'wk-switch' }, h(SegmentedControl, {
+          id: 'wk-project-parts', value: part, label: page.project.name, onChange: setPart,
+          options: [{ value: 'tasks', label: `${t('project.tasks')} ${page.tasks.length}` }, { value: 'board', label: t('project.board') }],
+        })),
+        narrow ? (part === 'tasks' ? tasks : board) : h('div', { className: 'wk-pjCols' }, tasks, board))
+    }
+
+    function StartProject({ core, t, onClose, onStarted }) {
+      const [dir, setDir] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const start = async path => {
+        setBusy(true)
+        setError(null)
+        try {
+          const made = await call('core/start', { dir: path })
+          changed()
+          onStarted(made.project)
+        } catch (reason) {
+          setError(reason.message)
+          setBusy(false)
+        }
+      }
+      return h(Modal, { open: true, onClose, title: t('start.title'), closeLabel: t('start.close') },
+        core.workspaces.length > 0 && h(Fragment, null,
+          h('div', { className: 'wk-h' }, t('start.workspaces')),
+          h('div', { className: 'wk-startList' }, core.workspaces.map(workspace => h('button', { key: workspace.id, type: 'button', className: 'wk-startRow', disabled: busy, onClick: () => start(workspace.dir) },
+            h('span', null, workspace.name), h(PathLabel, { path: workspace.dir, className: 'wk-path' }))))),
+        h('div', { className: 'wk-h' }, t('start.folder')),
+        h('form', { className: 'wk-askAnswer', onSubmit: event => { event.preventDefault(); if (dir.trim() !== '') start(dir.trim()) } },
+          h(Input, { value: dir, onChange: event => setDir(event.target.value), placeholder: '~/code/…', 'aria-label': t('start.folder'), disabled: busy, autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false }),
+          h(Button, { type: 'submit', variant: 'primary', size: 'sm', disabled: busy || dir.trim() === '' }, t('start.go'))),
+        error && h('p', { className: 'wk-askError', role: 'alert' }, error))
+    }
+
+    function ProjectsView({ core, me, kit, t, open, onOpen, onBack }) {
+      const narrow = useNarrow()
+      const [starting, setStarting] = useState(false)
+      const shown = open ?? (narrow ? null : core.projects[0]?.id ?? null)
+      return h('div', { className: 'wk-scroll', id: 'wk-panel' },
+        h('div', { className: 'wk-projects', 'data-open': shown ? 'true' : undefined },
+          h(AskStrip, { asks: core.questions, t, cross: true }),
+          h('div', { className: 'wk-pj' },
+            h(ProjectList, { core, kit, t, open: shown, onOpen, onStart: () => setStarting(true) }),
+            shown && h(ProjectPage, { key: shown, id: shown, me, kit, t, narrow, onBack }))),
+        starting && h(StartProject, { core, t, onClose: () => setStarting(false), onStarted: id => { setStarting(false); onOpen(id) } }))
+    }
+
+    function RowMark({ sessionId }) {
+      const role = useShared(s => s.roles.find(item => item.session === sessionId))
+      const kit = useShared(s => s.kit)
+      if (!role || kit === null) return null
+      if (role.role === 'worker') return h('span', { className: 'wk-rowMark' }, `t${role.task}`)
+      return h(Fragment, null,
+        h('span', { className: 'wk-rowMark', 'data-lead': 'true' }, h(kit.Icon, { name: 'crown', size: 10 })),
+        role.questions > 0 && h('span', { className: 'wk-badge', 'data-alert': 'warn' }, role.questions))
+    }
+
+    function RowNote({ sessionId }) {
+      const t = shared.t
+      const role = useShared(s => s.roles.find(item => item.session === sessionId))
+      if (!role || t === null) return null
+      return h('div', { className: 'wk-rowNote' }, role.role === 'lead'
+        ? (role.questions > 0 ? t('row.leadAsked', { n: role.questions }) : t('row.lead'))
+        : `${t('row.worker', { n: role.task })} · ${t(`task.${role.state}`)}`)
+    }
+
+    function MakeLead({ sessionId, useMenuOpenState }) {
+      const t = shared.t
+      const [, setMenuOpen] = useMenuOpenState()
+      const on = useShared(s => s.coreOn)
+      const role = useShared(s => s.roles.find(item => item.session === sessionId))
+      if (!on || role || t === null) return null
+      const show = link => {
+        shared.linked = link
+        changed()
+        shared.selectPanel?.()
+      }
+      const adopt = () => {
+        setMenuOpen(false)
+        call('core/adopt', { session: sessionId }).then(made => show({ view: 'projects', project: made.project }), reason => show({ view: 'projects', error: reason.message }))
+      }
+      return h('button', { type: 'button', role: 'menuitem', onClick: adopt }, t('row.makeLead'))
+    }
+
     function ChatsView({ data, kit, t, open, onOpen, onBack }) {
       const narrow = useNarrow()
       return h('div', { className: 'wk-chats', 'data-open': open ? 'true' : undefined },
@@ -550,7 +907,17 @@ button.wk-section{cursor:pointer;min-height:36px}
       const [open, setOpen] = useState(null)
       const [from, setFrom] = useState(null)
       const [focusColumn, setFocusColumn] = useState(null)
+      const liveVersion = useShared(s => s.liveVersion)
+      const [core, setCore] = useState(null)
+      const [project, setProject] = useState(null)
+      const [coreError, setCoreError] = useState(null)
       const stream = kit.useEventStream('api/work/events', changed)
+
+      useEffect(() => {
+        let live = true
+        call('core/projects').then(body => { if (live) setCore(body) }, () => { if (live) setCore(null) })
+        return () => { live = false }
+      }, [liveVersion])
 
       useEffect(() => {
         let live = true
@@ -563,6 +930,7 @@ button.wk-section{cursor:pointer;min-height:36px}
         shared.linked = null
         if (linked.view === 'board') { setView('board'); setOpen(null); setFocusColumn(linked.column ?? null) }
         else if (linked.view === 'chats') { setView('chats'); setOpen(null) }
+        else if (linked.view === 'projects') { setView('projects'); setOpen(null); setProject(linked.project ?? null); setCoreError(linked.error ?? null) }
         else { setView('chats'); setOpen(linked.room); setFrom(null) }
       }, [linked])
 
@@ -571,17 +939,22 @@ button.wk-section{cursor:pointer;min-height:36px}
       const tabs = [
         { value: 'board', id: 'wk-tab-board', panelId: 'wk-panel', label: h(Fragment, null, t('view.board'), data && h('span', { className: 'wk-tabCount' }, data.rooms.length)) },
         { value: 'chats', id: 'wk-tab-chats', panelId: 'wk-panel', label: h(Fragment, null, t('view.chats'), data?.mentions > 0 && h('span', { className: 'wk-tabCount', 'data-alert': 'true' }, data.mentions)) },
+        ...(core?.on ? [{ value: 'projects', id: 'wk-tab-projects', panelId: 'wk-panel', label: h(Fragment, null, t('view.projects'), core.questions.length > 0 && h('span', { className: 'wk-tabCount', 'data-alert': 'warn' }, core.questions.length)) }] : []),
       ]
       const narrow = useNarrow()
-      const chatOpenOnPhone = narrow && view === 'chats' && open
+      const shownView = view === 'projects' && !core?.on ? 'board' : view
+      const chatOpenOnPhone = narrow && ((shownView === 'chats' && open) || (shownView === 'projects' && project))
+      const me = useMemo(() => [data?.me.person, data?.me.name].filter(Boolean), [data])
       return h('div', { className: 'wk-page' },
         !chatOpenOnPhone && h('div', { className: 'wk-head' },
           h('h1', null, t('title')),
           h('span', { className: 'wk-headLive' }, h(kit.LiveStatus, { status: stream })),
-          h(SegmentedTabs, { items: tabs, value: view, label: t('views'), size: 'sm', onChange: value => { setView(value); if (value === 'board') setOpen(null) } })),
-        error && h('p', { className: 'wk-error', role: 'alert' }, t('error', { message: error })),
-        data && view === 'board' && h('div', { className: 'wk-scroll', id: 'wk-panel' }, h(BoardView, { data, kit, t, onOpen: openRoom, focusColumn })),
-        data && view === 'chats' && h(ChatsView, { data, kit, t, open, onOpen: id => { setFrom('chats'); setOpen(id) }, onBack: back }))
+          h(SegmentedTabs, { items: tabs, value: shownView, label: t('views'), size: 'sm', onChange: value => { setView(value); setCoreError(null); if (value === 'board') setOpen(null) } })),
+        error && shownView !== 'projects' && h('p', { className: 'wk-error', role: 'alert' }, t('error', { message: error })),
+        coreError && shownView === 'projects' && h('p', { className: 'wk-error', role: 'alert' }, coreError),
+        data && shownView === 'board' && h('div', { className: 'wk-scroll', id: 'wk-panel' }, h(BoardView, { data, kit, t, onOpen: openRoom, focusColumn })),
+        data && shownView === 'chats' && h(ChatsView, { data, kit, t, open, onOpen: id => { setFrom('chats'); setOpen(id) }, onBack: back }),
+        shownView === 'projects' && h(ProjectsView, { core, me, kit, t, open: project, onOpen: id => { setCoreError(null); setProject(id) }, onBack: () => setProject(null) }))
     }
 
     function KanbanGlyph({ size }) {
@@ -591,9 +964,11 @@ button.wk-section{cursor:pointer;min-height:36px}
 
     function SidebarIcon({ size }) {
       const mentions = useShared(s => s.mentions)
+      const questions = useShared(s => s.questions)
+      const n = mentions + questions
       return h('span', { className: 'wk-sideIcon' },
         h(KanbanGlyph, { size }),
-        mentions > 0 && h('span', { className: 'wk-sideBadge' }, mentions > 99 ? '99+' : String(mentions)))
+        n > 0 && h('span', { className: 'wk-sideBadge', 'data-alert': mentions === 0 ? 'warn' : undefined }, n > 99 ? '99+' : String(n)))
     }
 
     function parseLink(params) {
@@ -601,6 +976,7 @@ button.wk-section{cursor:pointer;min-height:36px}
       if (value === null) return null
       if (value === 'board' || value === '') return { view: 'board', column: params.get('column') || null }
       if (value === 'chats') return { view: 'chats' }
+      if (value === 'projects') return { view: 'projects', project: params.get('project') || null }
       return { view: 'room', room: value.replace(/^#/, '') }
     }
 
@@ -617,6 +993,11 @@ button.wk-section{cursor:pointer;min-height:36px}
           return () => { live = false; for (const dispose of disposers) dispose() }
         }, 'work: dictionaries')
         const t = ctx.locale.bind(NS)
+        ctx.effect(() => {
+          shared.t = t
+          shared.selectPanel = () => { try { ctx.get('layout')?.selectPanel(PANEL) } catch {} }
+          return () => { shared.t = null; shared.selectPanel = null }
+        }, 'work: words')
 
         ctx.effect(() => {
           if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return () => {}
@@ -643,6 +1024,9 @@ button.wk-section{cursor:pointer;min-height:36px}
         })
 
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL, locale: NS, inject: () => ({ translate: t }) }, WorkPage))
+        ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({ name: 'sidebar.session.row.trailing', id: 'dsh-work-role', order: 50 }, RowMark))
+        ctx.slots.inject('sidebar.session.row.hover', () => ctx.slots.register({ name: 'sidebar.session.row.hover', id: 'dsh-work-role', order: 50 }, RowNote))
+        ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({ name: 'sidebar.workspaces.session.menu.item', id: 'dsh-work-make-lead', order: 400 }, MakeLead))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL, order: 12, locale: NS, label: () => t('panel') }, SidebarIcon))
 
         ctx.effect(() => {
@@ -664,6 +1048,7 @@ button.wk-section{cursor:pointer;min-height:36px}
           if (link === null) return () => {}
           params.delete(LINK)
           params.delete('column')
+          params.delete('project')
           const query = params.toString()
           history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`)
           shared.linked = link

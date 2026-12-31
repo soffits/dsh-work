@@ -46,6 +46,7 @@ export function taskRow(task, { described, open }) {
   return {
     id: task.id,
     title: task.title,
+    task: task.task,
     state: task.state,
     areas: task.areas,
     doneWhen: task.done_when,
@@ -61,6 +62,7 @@ export function taskRow(task, { described, open }) {
       state: attempt.state,
       route: attempt.route ?? null,
       session: sessionOf(attempt.session, described),
+      reason: attempt.session === null ? attempt.answer_clip ?? null : null,
       check: checkOf(attempt),
       checks: attempt.checks,
       report: attempt.report?.state ?? null,
@@ -205,10 +207,11 @@ export function createProjectRoutes({ core, sessions, workspaces, nameOf, handle
 
 export function standingOf(core, viewer) {
   const service = core()
-  if (service === undefined || viewer.level !== 'all') return { questions: 0, roles: [] }
+  if (service === undefined || viewer.level !== 'all') return { core: false, questions: 0, roles: [] }
   const rows = service.summary()
   const waiting = new Map(rows.map(row => [row.id, row.questions]))
   return {
+    core: true,
     questions: rows.reduce((n, row) => n + row.questions, 0),
     roles: service.roles().map(role => (role.role === 'lead' ? { session: role.session, role: 'lead', project: role.project, questions: waiting.get(role.project) ?? 0 } : { session: role.session, role: 'worker', project: role.project, task: role.task, state: role.state, attempt: role.attempt })),
   }
