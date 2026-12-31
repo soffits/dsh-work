@@ -33,9 +33,20 @@ export function createEngine({ ledger, host }) {
 
   async function start(task) {
     const project = ledger.project(task.project)
-    const { dir, commits } = await host.prepare({ project, task })
-    const brief = buildBrief({ task, sources: ledger.sources(task.sources), posts: ledger.board(project.id).length })
-    return open(project, task, ledger.begin(task.id, { route: task.route, dir, brief, commits }))
+    let place
+    try {
+      place = await host.prepare({ project, task })
+    } catch (error) {
+      const attempt = ledger.begin(task.id, { route: task.route, dir: project.dir, brief: '', commits: {} })
+      return refuse(attempt, error)
+    }
+    const brief = buildBrief({ task, sources: ledger.sources(task.sources), posts: ledger.board(project.id).length, repos: Object.keys(place.commits), project: project.dir })
+    return open(project, task, ledger.begin(task.id, { route: task.route, dir: place.dir, brief, commits: place.commits }))
+  }
+
+  function refuse(attempt, error) {
+    ledger.settle(attempt.id, { state: 'failed', answerClip: clip(`The worker could not start: ${error.message}`, LIMITS.clip.post) })
+    return ledger.attempt(attempt.id)
   }
 
   async function open(project, task, attempt) {
@@ -43,9 +54,8 @@ export function createEngine({ ledger, host }) {
     try {
       session = await host.open({ project, task, attempt })
     } catch (error) {
-      ledger.settle(attempt.id, { state: 'failed', answerClip: clip(`The worker could not start: ${error.message}`, LIMITS.clip.post) })
       await host.discard({ project, attempt })
-      return ledger.attempt(attempt.id)
+      return refuse(attempt, error)
     }
     ledger.bind(attempt.id, session)
     return brief(project, ledger.attempt(attempt.id))
@@ -112,7 +122,7 @@ export function createEngine({ ledger, host }) {
     }
     const task = ledger.settle(attempt.id, { state: held === undefined ? state : 'review', answerClip: clip(answer, LIMITS.clip.post), answerFile: file, landed, held: held ?? null })
     await host.release(attempt.session)
-    if (landed !== null) await host.discard({ project, attempt })
+    if (task.state === 'done') await host.discard({ project, attempt })
     await announce(ledger.attempt(attempt.id), { held })
     await pump(project.id)
     return task

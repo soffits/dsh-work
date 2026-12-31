@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createEngine, isProgramRequest, requestId } from '../../src/core/engine.js'
 import { openLedger } from '../../src/core/ledger.js'
 
-function world({ checks = [], changed = ['src/import/read.js'], lands = [], opens = [] } = {}) {
+function world({ checks = [], changed = ['src/import/read.js'], lands = [], opens = [], places = [] } = {}) {
   let clock = 1_000
   const ledger = openLedger(':memory:', { now: () => (clock += 1) })
   const sent = []
@@ -13,7 +13,11 @@ function world({ checks = [], changed = ['src/import/read.js'], lands = [], open
   const landed = []
   let sessions = 0
   const host = {
-    prepare: async ({ task }) => ({ dir: `/wt/${task.id}`, commits: { '/repo': 'abc' } }),
+    prepare: async ({ task }) => {
+      const fault = places.shift()
+      if (fault !== undefined) throw new Error(fault)
+      return { dir: `/wt/${task.id}`, commits: { '': 'abc' } }
+    },
     open: async () => {
       const fault = opens.shift()
       if (fault !== undefined) throw new Error(fault)
@@ -275,4 +279,18 @@ test('a page reads why a task waits, why it is held and how its last check went 
   const [first] = engine.overview('p1').tasks
   assert.deepEqual([first.state, first.held, first.attempts[0].check], ['review', 'it wrote outside its area (package.json)', { command: 'npm test', exit_code: 0, output_file: '/kept/attempt-1-check-1.txt' }])
   assert.equal((await engine.land(1, { by: 'ana' })).held, null)
+})
+
+test('a piece whose write area cannot be kept apart fails before any worker starts', async () => {
+  const { engine, ledger, sent, discarded, piece } = world({ places: ['notes.txt is in no git repository of this project, so its changes cannot be kept apart'] })
+  await assert.rejects(engine.dispatch('lead-1', piece()), /task 1 is recorded and failed: The worker could not start: notes\.txt is in no git repository/)
+  assert.deepEqual([ledger.task(1).state, ledger.attempt(1).session, ledger.attempt(1).brief, sent.length, discarded], ['failed', null, '', 0, []])
+})
+
+test('a piece that passes without changing anything is done, and its folder is removed', async () => {
+  const { engine, ledger, host, discarded, piece } = world({ changed: [] })
+  host.land = async () => ({})
+  await engine.dispatch('lead-1', piece())
+  await finish(engine, 'worker-1')
+  assert.deepEqual([ledger.task(1).state, ledger.task(1).landed, ledger.task(1).held, discarded], ['done', null, null, [1]])
 })

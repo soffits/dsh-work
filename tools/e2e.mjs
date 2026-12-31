@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,6 +11,8 @@ import { driver } from './driver.mjs'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const keep = process.argv.includes('--keep')
+const many = process.argv.includes('--many')
+const INTO = many ? 'alpha/' : ''
 const root = mkdtempSync(join(tmpdir(), 'dsh-work-e2e-'))
 const state = join(root, 'state')
 const WORDS = 'E2E-LEAD: please create out.txt in this project.'
@@ -21,15 +23,15 @@ const helper = driver(root)
 
 function decide(seen) {
   if (seen.all.includes('## Their words')) {
-    if (seen.last?.role === 'user' && seen.lastUser.includes('exited 1')) return { tool: ['bash', { command: 'echo fixed > out.txt', description: 'write the file' }] }
+    if (seen.last?.role === 'user' && seen.lastUser.includes('exited 1')) return { tool: ['bash', { command: `echo fixed > ${INTO}out.txt`, description: 'write the file' }] }
     if (!seen.called.includes('work_board')) return { tool: ['work_board', {}] }
-    if (!seen.called.includes('bash')) return { tool: ['bash', { command: 'echo almost > draft.txt', description: 'first try' }] }
+    if (!seen.called.includes('bash')) return { tool: ['bash', { command: `echo almost > ${INTO}draft.txt`, description: 'first try' }] }
     if (seen.called.filter((name) => name === 'work_report').length < seen.called.filter((name) => name === 'bash').length) return { tool: ['work_report', { state: 'pass', changed: 'out.txt', checked: 'looked at it' }] }
     return { text: 'WORKER-DONE' }
   }
   if (seen.all.includes('E2E-LEAD')) {
     if (seen.lastUser.includes('is done.')) return { text: 'LEAD-SAW-DONE' }
-    if (!seen.called.includes('work_dispatch')) return { tool: ['work_dispatch', { title: 'Write out.txt', task: 'Create out.txt in the project.', areas: ['.'], done_when: 'out.txt exists.', check: 'test -f out.txt', report: 'What you wrote.' }] }
+    if (!seen.called.includes('work_dispatch')) return { tool: ['work_dispatch', { title: 'Write out.txt', task: 'Create out.txt in the project.', areas: [many ? 'alpha' : '.'], done_when: 'out.txt exists.', check: `test -f ${INTO}out.txt`, report: 'What you wrote.' }] }
     return { text: 'LEAD-DISPATCHED' }
   }
   return { text: 'Title' }
@@ -58,10 +60,15 @@ const rig = await startRig({
 })
 let failed = false
 try {
-  execFileSync('git', ['init', '-q'], { cwd: rig.work })
-  writeFileSync(join(rig.work, 'README.md'), 'project\n')
-  execFileSync('git', ['add', '-A'], { cwd: rig.work })
-  execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', 'commit', '-q', '-m', 'start'], { cwd: rig.work })
+  const repos = many ? [join(rig.work, 'alpha'), join(rig.work, 'beta')] : [rig.work]
+  for (const dir of repos) {
+    mkdirSync(dir, { recursive: true })
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    writeFileSync(join(dir, 'README.md'), 'project\n')
+    execFileSync('git', ['add', '-A'], { cwd: dir })
+    execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', 'commit', '-q', '-m', 'start'], { cwd: dir })
+  }
+  const [home] = repos
 
   const made = await helper.order({ op: 'create', dir: rig.work })
   say(`project ${made.id === made.lead ? 'without a workspace' : 'on its workspace'}, lead ${made.lead}`)
@@ -86,11 +93,16 @@ try {
   assert.deepEqual(evidence, [1, 0])
   assert.deepEqual(events, ['project', 'dispatch', 'begin', 'brief', 'report', 'check', 'report', 'check', 'settle', 'post', 'wake'])
   assert.notEqual(attempt.dir, rig.work)
-  assert.equal(readFileSync(join(rig.work, 'out.txt'), 'utf8'), 'fixed\n')
+  assert.equal(readFileSync(join(home, 'out.txt'), 'utf8'), 'fixed\n')
   assert.ok(!existsSync(attempt.dir), 'the worktree of a landed task is still there')
-  assert.equal(task.landed, execFileSync('git', ['rev-parse', 'HEAD'], { cwd: rig.work, encoding: 'utf8' }).trim())
+  const landed = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: home, encoding: 'utf8' }).trim()
+  assert.equal(task.landed, many ? `alpha@${landed.slice(0, 12)}` : landed)
+  if (many) {
+    assert.equal(execFileSync('git', ['log', '--oneline'], { cwd: repos[1], encoding: 'utf8' }).trim().split('\n').length, 1)
+    assert.match(attempt.brief, /Your folder holds your own working copy of: alpha\./)
+  }
   assert.equal(task.landed, attempt.head)
-  assert.equal(execFileSync('git', ['branch', '--list', 'work/*'], { cwd: rig.work, encoding: 'utf8' }).trim(), '')
+  assert.equal(execFileSync('git', ['branch', '--list', 'work/*'], { cwd: home, encoding: 'utf8' }).trim(), '')
   assert.match(attempt.brief, /> E2E-LEAD: please create out\.txt in this project\./)
 
   const leadCall = rig.calls.find((call) => call.decision.tool?.[0] === 'work_dispatch')

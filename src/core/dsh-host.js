@@ -1,23 +1,18 @@
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { setPriority } from 'node:os'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { attachToWorkspace, createSession, defaultModelOf, listWorkspaces, resolveAgent, selectSessionModel, sessionModelOf, workspaceDirectory } from '@soffits/dsh-plugin-sdk/channel'
+
+import { createWorktrees } from './worktrees.js'
 
 const TIMED_OUT = 124
 const CHECK_PRIORITY = 10
 const safe = (name) => String(name).replace(/[^\w.-]/g, '_')
 
-const IDENTITY = ['-c', 'user.name=work', '-c', 'user.email=work@localhost']
 const ROUTE_POLL_MS = 100
-
-function git(dir, args) {
-  return new Promise((resolve, reject) => {
-    execFile('git', ['-C', dir, ...args], (error, stdout) => (error ? reject(error) : resolve(stdout.trim())))
-  })
-}
 
 export function parseRoute(route) {
   const [path, reasoningEffort] = route.split('@')
@@ -45,7 +40,7 @@ function carries(agent, id) {
 
 export function createDshHost({ ctx, config, stateDir, decorate, warn, notify }) {
   const kept = join(stateDir, 'kept')
-  const landing = new Map()
+  const worktrees = createWorktrees({ stateDir, warn })
 
   async function compose({ cwd, preset }) {
     const presets = ctx.get('agentPresets')
@@ -57,11 +52,6 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
     return agent
   }
 
-  async function signed(dir) {
-    const name = await git(dir, ['config', 'user.name']).catch(() => '')
-    return name === '' ? IDENTITY : []
-  }
-
   async function routed(provider) {
     const listed = () => ctx.get('llm')?.listProviders().some((entry) => entry.id === provider) === true
     const until = Date.now() + config.routeWaitSeconds * 1000
@@ -71,27 +61,11 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
     }
   }
 
-  async function merge(project, task, attempt) {
-    if (await git(project.dir, ['status', '--porcelain', '--untracked-files=no']) !== '') return { held: 'the project folder has changes that are not committed' }
-    try {
-      await git(project.dir, [...(await signed(project.dir)), 'merge', '-q', '--no-edit', '-m', `work: task ${task.id}, ${task.title}`, attempt.head])
-    } catch {
-      await git(project.dir, ['merge', '--abort']).catch(() => {})
-      return { held: 'it does not merge cleanly into the project' }
-    }
-    return { landed: await git(project.dir, ['rev-parse', 'HEAD']) }
-  }
-
   return {
-    async prepare({ project, task }) {
-      const head = await git(project.dir, ['rev-parse', 'HEAD']).catch(() => undefined)
-      if (head === undefined) return { dir: project.dir, commits: {} }
-      const name = `t${task.id}-${randomUUID().slice(0, 8)}`
-      const dir = join(stateDir, 'worktrees', safe(project.id), name)
-      await mkdir(join(stateDir, 'worktrees', safe(project.id)), { recursive: true })
-      await git(project.dir, ['worktree', 'add', '-q', '-b', `work/${name}`, dir, 'HEAD'])
-      return { dir, commits: { [project.dir]: head } }
-    },
+    prepare: worktrees.prepare,
+    seal: worktrees.seal,
+    land: worktrees.land,
+    discard: worktrees.discard,
 
     async lead({ dir }) {
       const agent = await compose({ cwd: dir, preset: config.leadPreset })
@@ -105,30 +79,6 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
       const registry = ctx.get('workspaceRegistry')
       if (typeof registry?.pinSession === 'function') await registry.pinSession(session).catch((error) => warn(`lead ${session} not pinned: ${error?.message ?? error}`))
       return listWorkspaces(ctx).find((entry) => workspaceDirectory(registry, entry) === dir)?.id ?? session
-    },
-
-    async seal({ project, task, attempt }) {
-      const base = attempt.commits[project.dir]
-      if (base === undefined || attempt.dir === project.dir) return undefined
-      if (await git(attempt.dir, ['status', '--porcelain']) !== '') {
-        await git(attempt.dir, ['add', '-A'])
-        await git(attempt.dir, [...(await signed(attempt.dir)), 'commit', '-q', '-m', `work: task ${task.id}, ${task.title}`])
-      }
-      const head = await git(attempt.dir, ['rev-parse', 'HEAD'])
-      const changed = (await git(attempt.dir, ['diff', '--name-only', base, head])).split('\n').filter((path) => path !== '')
-      return { head, changed }
-    },
-
-    land({ project, task, attempt }) {
-      const next = (landing.get(project.id) ?? Promise.resolve()).then(() => merge(project, task, attempt))
-      landing.set(project.id, next.catch(() => {}))
-      return next
-    },
-
-    async discard({ project, attempt }) {
-      if (attempt.dir === project.dir) return
-      await git(project.dir, ['worktree', 'remove', '--force', attempt.dir]).catch((error) => warn(`worktree ${attempt.dir} not removed: ${error.message}`))
-      await git(project.dir, ['branch', '-q', '-D', `work/${basename(attempt.dir)}`]).catch(() => {})
     },
 
     async open({ project, task, attempt }) {
