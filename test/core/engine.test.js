@@ -26,7 +26,7 @@ function world({ checks = [], changed = ['src/import/read.js'], lands = [], open
     seal: async ({ attempt }) => ({ head: `head-${attempt.id}`, changed }),
     land: async ({ attempt }) => {
       const held = lands.shift()
-      if (held !== undefined) return { held }
+      if (held !== undefined) return { held: { code: 'conflict', paths: [], text: held } }
       landed.push(attempt.head)
       return { landed: `merge-${attempt.id}` }
     },
@@ -279,6 +279,7 @@ test('a page reads why a task waits, why it is held and how its last check went 
   await finish(engine, 'worker-1')
   const [first] = engine.overview('p1').tasks
   assert.deepEqual([first.state, first.held, first.attempts[0].check], ['review', 'it wrote outside its area (package.json)', { command: 'npm test', exit_code: 0, output_file: '/kept/attempt-1-check-1.txt' }])
+  assert.deepEqual(first.hold, { code: 'outside', paths: ['package.json'], text: 'it wrote outside its area (package.json)' })
   assert.equal((await engine.land(1, { by: 'ana' })).held, null)
 })
 

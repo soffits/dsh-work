@@ -10,7 +10,7 @@ const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE project (id TEXT PRIMARY KEY, dir TEXT NOT NULL, lead TEXT NOT NULL UNIQUE, width INTEGER NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE source (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), person TEXT NOT NULL, session TEXT NOT NULL, message TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (session, message));
-CREATE TABLE task (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), title TEXT NOT NULL, task TEXT NOT NULL, areas TEXT NOT NULL, done_when TEXT NOT NULL, check_command TEXT NOT NULL, report_what TEXT NOT NULL, sources TEXT NOT NULL, route TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, landed TEXT, held TEXT);
+CREATE TABLE task (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), title TEXT NOT NULL, task TEXT NOT NULL, areas TEXT NOT NULL, done_when TEXT NOT NULL, check_command TEXT NOT NULL, report_what TEXT NOT NULL, sources TEXT NOT NULL, route TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, landed TEXT, held TEXT, held_code TEXT, held_paths TEXT);
 CREATE TABLE attempt (id INTEGER PRIMARY KEY AUTOINCREMENT, task INTEGER NOT NULL REFERENCES task(id), route TEXT, session TEXT UNIQUE, dir TEXT NOT NULL, brief TEXT NOT NULL, commits TEXT NOT NULL, state TEXT NOT NULL, report TEXT, answer_clip TEXT, answer_file TEXT, checks INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, ended_at INTEGER, head TEXT);
 CREATE TABLE post (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), task INTEGER REFERENCES task(id), author TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, file TEXT, names TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE ask (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), task INTEGER NOT NULL REFERENCES task(id), attempt INTEGER NOT NULL REFERENCES attempt(id), kind TEXT NOT NULL, question TEXT NOT NULL, options TEXT NOT NULL, state TEXT NOT NULL, answer TEXT, answered_by TEXT, at INTEGER NOT NULL, answered_at INTEGER);
@@ -27,7 +27,7 @@ export const TASK_STATES = ['queued', 'running', 'review', 'done', 'failed', 'bl
 export const REPORT_STATES = ['pass', 'issues', 'blocked']
 export const POST_KINDS = ['finding', 'dead-end', 'note', 'report', 'notice']
 const LIVE_ATTEMPTS = ['running']
-const JSON_COLUMNS = ['areas', 'sources', 'commits', 'names', 'options', 'refs', 'report']
+const JSON_COLUMNS = ['areas', 'sources', 'commits', 'names', 'options', 'refs', 'report', 'held_paths']
 
 export class Refused extends Error {
   constructor(message) {
@@ -242,7 +242,7 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
           record(parent.project, 'moot', { ask: open.id, task: parent.id, attempt: row.id })
         }
         setTaskState(parent, state)
-        run('UPDATE task SET landed = ?, held = ? WHERE id = ?', landed, held, parent.id)
+        run('UPDATE task SET landed = ?, held = ?, held_code = ?, held_paths = ? WHERE id = ?', landed, held?.text ?? null, held?.code ?? null, held === null ? null : JSON.stringify(held.paths), parent.id)
         record(parent.project, 'settle', { task: parent.id, attempt: row.id, state, ...(landed === null ? {} : { landed }) })
         return task(parent.id)
       })
@@ -253,7 +253,7 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
         const row = requireTask(taskId)
         if (row.state !== 'review') throw new Refused(`task ${taskId} is ${row.state}, not review`)
         setTaskState(row, 'done')
-        run('UPDATE task SET landed = ?, held = NULL WHERE id = ?', landed, taskId)
+        run('UPDATE task SET landed = ?, held = NULL, held_code = NULL, held_paths = NULL WHERE id = ?', landed, taskId)
         record(row.project, 'accept', { task: row.id, by, ...(landed === null ? {} : { landed }) })
         return task(taskId)
       })
@@ -264,7 +264,7 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
         const row = requireTask(taskId)
         if (!['review', 'failed', 'blocked'].includes(row.state)) throw new Refused(`task ${taskId} is ${row.state}`)
         setTaskState(row, 'queued')
-        run('UPDATE task SET held = NULL WHERE id = ?', taskId)
+        run('UPDATE task SET held = NULL, held_code = NULL, held_paths = NULL WHERE id = ?', taskId)
         record(row.project, 'requeue', { task: row.id })
         return task(taskId)
       })

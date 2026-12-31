@@ -21,7 +21,7 @@ function service({ lands = [] } = {}) {
     seal: async ({ attempt }) => ({ head: `head-${attempt.id}`, changed: ['src/import/read.js'] }),
     land: async ({ attempt }) => {
       const held = lands.shift()
-      return held === undefined ? { landed: `merge-${attempt.id}` } : { held }
+      return held === undefined ? { landed: `merge-${attempt.id}` } : { held: { code: 'conflict', paths: [], text: held } }
     },
     discard: async () => {},
     scan: async () => [],

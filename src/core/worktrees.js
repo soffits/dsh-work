@@ -9,7 +9,7 @@ const IDENTITY = ['-c', 'user.name=work', '-c', 'user.email=work@localhost']
 const NESTED_DEPTH = 3
 const safe = (name) => String(name).replace(/[^\w.-]/g, '_')
 const isRepo = (dir) => existsSync(join(dir, '.git'))
-const named = (repo) => (repo === '' ? '' : ` (${repo})`)
+const hold = (code, repo, text) => ({ code, paths: repo === '' ? [] : [repo], text: repo === '' ? text : `${text} (${repo})` })
 
 function git(dir, args) {
   return new Promise((resolve, reject) => {
@@ -64,9 +64,9 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
       const head = await git(join(attempt.dir, repo), ['rev-parse', 'HEAD'])
       if (head === start) continue
       const target = join(project.dir, repo)
-      if (await git(target, ['status', '--porcelain', '--untracked-files=no']) !== '') return { held: `the project folder has changes that are not committed${named(repo)}` }
+      if (await git(target, ['status', '--porcelain', '--untracked-files=no']) !== '') return { held: hold('dirty', repo, 'the project folder has changes that are not committed') }
       const clean = await git(target, ['merge-tree', '--write-tree', 'HEAD', head]).then(() => true, () => false)
-      if (!clean) return { held: `it does not merge cleanly into the project${named(repo)}` }
+      if (!clean) return { held: hold('conflict', repo, 'it does not merge cleanly into the project') }
       moves.push({ repo, target, head })
     }
     const landed = []
@@ -75,7 +75,7 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
         await git(target, [...(await signed(target)), 'merge', '-q', '--no-edit', '-m', `work: task ${task.id}, ${task.title}`, head])
       } catch {
         await git(target, ['merge', '--abort']).catch(() => {})
-        return { held: `it does not merge cleanly into the project${named(repo)}`, ...(landed.length === 0 ? {} : { partly: landed.join(', ') }) }
+        return { held: hold('conflict', repo, 'it does not merge cleanly into the project'), ...(landed.length === 0 ? {} : { partly: landed.join(', ') }) }
       }
       const now = await git(target, ['rev-parse', 'HEAD'])
       landed.push(repo === '' ? now : `${repo}@${now.slice(0, 12)}`)

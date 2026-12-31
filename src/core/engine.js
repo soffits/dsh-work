@@ -18,7 +18,7 @@ export function settleNotice({ task, attempt, evidence, held }) {
   const answer = attempt.answer_clip === '' || attempt.answer_clip === null ? [] : [`Last answer: ${attempt.answer_clip}`, ...(attempt.answer_file === null ? [] : [`Whole answer: ${attempt.answer_file}`])]
   const landed = typeof task.landed === 'string'
   const waits = task.state === 'review' && attempt.head !== null && attempt.head !== undefined ? ['A person accepts and merges it on the project page; nobody merges it by hand.'] : []
-  const landing = landed ? [`In the project as ${task.landed}.`] : [...(held === undefined ? [] : [`Not in the project yet: ${held}.`]), ...waits]
+  const landing = landed ? [`In the project as ${task.landed}.`] : [...(held === undefined ? [] : [`Not in the project yet: ${held.text}.`]), ...waits]
   return clip([`Task ${task.id} "${task.title}" is ${task.state}.`, ...landing, ...reportLines(attempt.report), ...check, ...(attempt.session === null ? [] : [landed ? `Worker session: ${attempt.session}` : `Worker session: ${attempt.session}, in ${attempt.dir}`]), ...answer].join('\n'), LIMITS.clip.settle)
 }
 
@@ -118,8 +118,8 @@ export function createEngine({ ledger, host }) {
     if (sealed !== undefined && state === 'done') {
       const strayed = outside(sealed.changed, before.areas)
       const marked = strayed.length > 0 ? [] : await host.scan({ project, attempt })
-      if (strayed.length > 0) held = `it wrote outside its area (${clip(strayed.join(', '), 300)})`
-      else if (marked.length > 0) held = `it adds text that matches a private pattern (${clip(marked.join(', '), 300)})`
+      if (strayed.length > 0) held = { code: 'outside', paths: strayed, text: `it wrote outside its area (${clip(strayed.join(', '), 300)})` }
+      else if (marked.length > 0) held = { code: 'private', paths: marked, text: `it adds text that matches a private pattern (${clip(marked.join(', '), 300)})` }
       else ({ held, landed = null } = await host.land({ project, task: before, attempt: ledger.attempt(attempt.id) }))
     }
     const task = ledger.settle(attempt.id, { state: held === undefined ? state : 'review', answerClip: clip(answer, LIMITS.clip.post), answerFile: file, landed, held: held ?? null })
@@ -149,7 +149,7 @@ export function createEngine({ ledger, host }) {
       const project = ledger.project(task.project)
       const attempt = ledger.attempts(taskId).at(-1)
       const { held, landed = null } = attempt.head === null ? {} : await host.land({ project, task, attempt })
-      if (held !== undefined) throw new Refused(`task ${taskId} is not in the project: ${held}`)
+      if (held !== undefined) throw new Refused(`task ${taskId} is not in the project: ${held.text}`)
       const done = ledger.accept(taskId, { by, landed })
       if (landed !== null) await host.discard({ project, attempt })
       ledger.post({ project: project.id, task: taskId, author: by, kind: 'notice', text: landed === null ? `${by} accepted task ${taskId}.` : `${by} accepted task ${taskId}; it is in the project as ${landed}.`, names: [] })
@@ -208,6 +208,7 @@ export function createEngine({ ledger, host }) {
         tasks: tasks.map((task) => ({
           ...task,
           waiting: ledger.waitingOn(task.id) ?? null,
+          hold: task.held === null ? null : { code: task.held_code, paths: task.held_paths ?? [], text: task.held },
           attempts: ledger.attempts(task.id).map(({ brief, ...attempt }) => {
             const last = ledger.evidence(attempt.id).at(-1)
             return { ...attempt, check: last === undefined ? null : { command: last.command, exit_code: last.exit_code, output_file: last.output_file } }
