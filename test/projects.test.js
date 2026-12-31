@@ -35,6 +35,7 @@ function service({ lands = [] } = {}) {
   const core = {
     summary: () => engine.summary(),
     overview: id => engine.overview(id),
+    events: (id, after) => engine.events(id, after),
     questions: () => engine.questions(),
     roles: () => engine.roles(),
     answer: (ask, fields) => engine.answer(ask, fields),
@@ -260,4 +261,34 @@ test('a person who only sees rooms that mention them gets no projects', async ()
 test('board names are whole words after an @, and an author is the lead, a task, the program or a person', () => {
   assert.deepEqual(namesIn('@Lead see t3, @t3 and (@t12); mail a@b.c'), ['lead', 't3', 't12'])
   assert.deepEqual(['lead', 'task 4', 'work', 'Mara'].map(authorOf), [{ kind: 'lead' }, { kind: 'task', task: 4 }, { kind: 'program' }, { kind: 'person', label: 'Mara' }])
+})
+
+test('the graph of a project groups tasks under the message they came from and keeps every step with its time', async () => {
+  const { core, engine, piece } = service()
+  const { call, done } = await setup({ core })
+  try {
+    await engine.dispatch('lead-1', piece())
+    await engine.dispatch('lead-1', piece({ title: 'Importer: csv', areas: ['src/import/csv.js'] }))
+    await engine.dispatch('lead-1', piece({ title: 'Importer: docs', areas: ['docs'] }))
+    engine.heard('worker-1', { person: 'Ana', message: 'm2', text: 'Keep the header row.', at: Date.UTC(2026, 11, 9, 9, 3, 30) })
+    await engine.ask('worker-1', { question: 'Zero rows or an error?' })
+    await engine.answer(1, { by: 'Ana', text: 'Zero rows.' })
+    engine.report('worker-1', { state: 'pass', changed: 'read.js' })
+    await engine.turnEnded('worker-1', { answer: 'Done.', program: true })
+    engine.heard('lead-1', { person: 'Ana', message: 'm3', text: 'Thanks.', at: Date.UTC(2026, 11, 9, 9, 30, 0) })
+    engine.heard('lead-1', { person: 'Ana', message: 'm4', text: 'Now the docs.', at: Date.UTC(2026, 11, 9, 9, 40, 0) })
+    assert.equal((await call('/core/project?id=ws-atlas')).body.graph, undefined)
+    const { graph } = (await call('/core/project?id=ws-atlas&graph=1')).body
+    assert.deepEqual(graph.said.map(row => [row.id, row.text, row.to]), [[1, 'Empty files must import.', 'lead'], [2, 'Keep the header row.', { task: 1, attempt: 1 }], [4, 'Now the docs.', 'lead']])
+    assert.deepEqual(graph.groups, [{ source: 1, tasks: [1, 2, 3], folded: false }, { source: 4, tasks: [], folded: false }])
+    assert.deepEqual(graph.overlaps, [[1, 2, ['src/import', 'src/import/csv.js']]])
+    assert.deepEqual(Object.values(graph.lives.tasks).map(life => life.map(([, state]) => state)), [['queued', 'running', 'done'], ['queued', 'running'], ['queued', 'running']])
+    assert.deepEqual(graph.lives.asks.map(ask => [ask.id, ask.task, ask.to > ask.from]), [[1, 1, true]])
+    assert.deepEqual(Object.values(graph.lives.attempts).map(([from, to]) => [from > 0, to === null]), [[true, false], [true, true], [true, true]])
+    assert.deepEqual(graph.steps.map(step => step.kind), ['said', 'said', 'dispatch', 'begin', 'dispatch', 'dispatch', 'begin', 'post', 'ask', 'post', 'answer', 'report', 'check', 'settle', 'post', 'begin', 'said'])
+    assert.deepEqual(graph.steps.at(-4), { at: graph.steps.at(-4).at, kind: 'settle', task: 1, attempt: 1, state: 'done', landed: 'merge-1' })
+    assert.ok(graph.steps.every((step, index) => index === 0 || step.at >= graph.steps[index - 1].at))
+  } finally {
+    await done()
+  }
 })

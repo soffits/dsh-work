@@ -40,3 +40,15 @@ test('every task state and post kind the core has is worded in every language', 
   const [, order] = client.match(/const TASK_ORDER = \[([^\]]*)\]/)
   assert.deepEqual(order.split(',').map(name => name.trim().replace(/'/g, '')).sort(), [...TASK_STATES].sort())
 })
+
+test('every step of a replay and every report state is worded in every language', async () => {
+  const { STEP_KINDS } = await import('../src/graph.js')
+  const { REPORT_STATES } = await import('../src/core/ledger.js')
+  const keys = [...['said', 'saidTask', ...STEP_KINDS].map(kind => `step.${kind}`), ...REPORT_STATES.map(state => `report.${state}`)]
+  for (const tag of ['en', 'fr', 'zh']) {
+    const words = JSON.parse(await readFile(new URL(`../locale/${tag}.json`, import.meta.url), 'utf8')).ui
+    assert.deepEqual(keys.filter(key => !(key in words)), [], tag)
+  }
+  const [, edges] = client.match(/const STEP_EDGE = \{([^}]*)\}/)
+  assert.deepEqual(edges.split(',').map(pair => pair.split(':')[0].trim()).sort(), [...STEP_KINDS].sort())
+})

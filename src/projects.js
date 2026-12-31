@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
+import { graphOf } from './graph.js'
 
 const MAX_TEXT = 8000
 const NAME = /(^|[\s(])@([\p{L}\p{N}_-]+)/gu
@@ -130,7 +131,8 @@ export function createProjectRoutes({ core, sessions, workspaces, nameOf, handle
   })
 
   const project = all(async (request, _viewer, service) => {
-    const id = new URL(request.url).searchParams.get('id') ?? ''
+    const query = new URL(request.url).searchParams
+    const id = query.get('id') ?? ''
     const overview = service.overview(id)
     if (overview === undefined) return json(404, { error: 'No such project.' })
     const refs = [overview.project.lead, ...overview.tasks.flatMap(task => task.attempts.map(attempt => attempt.session))].filter(Boolean)
@@ -141,6 +143,7 @@ export function createProjectRoutes({ core, sessions, workspaces, nameOf, handle
       tasks: overview.tasks.map(task => taskRow(task, { described, open: overview.questions })),
       questions: overview.questions.map(ask => questionRow(ask, row, overview.tasks)),
       feed: feedOf(overview),
+      ...(query.has('graph') ? { graph: graphOf(overview, service.events(id)) } : {}),
     })
   })
 

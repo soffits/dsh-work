@@ -25,6 +25,7 @@ export function apply(ctx) {
   const file = ${JSON.stringify(commands)}
   const run = async (command) => {
     if (command.op === 'create') return ctx.workCore.create({ dir: command.dir })
+    if (command.op === 'tasks') return ctx.workCore.overview(command.project).tasks.map((task) => ({ title: task.title, state: task.state, session: task.attempts.at(-1)?.session ?? null }))
     const agent = await resolveAgent(ctx, command.session)
     const selection = (await sessionModelOf(ctx, command.session)) ?? defaultModelOf(ctx)
     if (selection !== undefined) await selectSessionModel(ctx, agent, selection)
@@ -67,6 +68,10 @@ const TASKS = [
   { key: 'empty states', title: 'Empty states for the list pages', task: 'Give each list page a line for when it has nothing to show.', areas: ['docs/empty.md'], done_when: 'No list page is blank when empty.', check: 'true', report: 'Which pages you covered.' },
   { key: 'redirects', title: 'Redirects for the old blog paths', task: 'Add redirects from the old blog paths to the new ones.', areas: ['src/sitemap/redirects.json'], done_when: 'Every old blog path answers with a redirect.', check: 'true', report: 'How many paths you mapped.' },
 ]
+const SETUP = [
+  { key: 'preview', title: 'A preview for every branch', task: 'Give every branch a preview build.', areas: ['.ci/preview'], done_when: 'A pushed branch gets a preview.', check: 'test -f .ci/preview/build.sh', report: 'Where the preview is built.' },
+  { key: 'lint', title: 'Lint and format on commit', task: 'Add lint and format checks that run on commit.', areas: ['.lint'], done_when: 'A commit with a lint fault is refused.', check: 'test -f .lint/rules', report: 'Which rules are on.' },
+]
 const BANK = { key: 'split rows', title: 'Import bank CSV with split rows', task: 'Read the bank export, split rows included.', areas: ['src/import'], done_when: 'A split row imports as its parts.', check: 'true', report: 'Which bank formats you tried.' }
 
 const once = (seen, steps) => steps.find(([name]) => !seen.called.includes(name))?.[1]
@@ -90,6 +95,14 @@ const worker = {
     ['work_ask', { tool: ['work_ask', { question: 'The old thumbnails are 320 px wide. Keep that width, or go to 480 as the new layout uses?', options: ['Keep 320', 'Use 480', 'Both'] }] }],
   ]) ?? { text: 'Waiting for the width.' },
   redirects: () => ({ tool: ['look_wait', {}] }),
+  preview: (seen) => once(seen, [
+    ['bash', { tool: ['bash', { command: 'mkdir -p .ci/preview && echo "build the branch" > .ci/preview/build.sh', description: 'add the preview build' }] }],
+    ['work_report', { tool: ['work_report', { state: 'pass', changed: '.ci/preview/build.sh', checked: 'a branch build' }] }],
+  ]) ?? { text: 'Previews are on.' },
+  lint: (seen) => once(seen, [
+    ['bash', { tool: ['bash', { command: 'mkdir -p .lint && echo "no-unused" > .lint/rules', description: 'add the rules' }] }],
+    ['work_report', { tool: ['work_report', { state: 'pass', changed: '.lint/rules', checked: 'a commit with a fault' }] }],
+  ]) ?? { text: 'Lint is on.' },
   'split rows': (seen) => once(seen, [['work_ask', { tool: ['work_ask', { question: 'The check needs the network to fetch the rate table. Allow it for this task?', options: ['Allow', 'No'] }] }]]) ?? { text: 'Waiting for the answer.' },
 }
 
@@ -97,16 +110,17 @@ const fields = ({ key: _key, ...task }) => task
 
 function decide(seen) {
   const brief = seen.all.includes('## Their words')
-  const key = brief ? [...TASKS, BANK].find((task) => seen.all.includes(`What: ${task.task}`))?.key : undefined
-  if (seen.toolNames.length === 0) return { text: key ? [...TASKS, BANK].find((task) => task.key === key).title : seen.all.includes('bank') ? 'Bank imports' : seen.all.includes('new layout') ? 'Site on the new layout' : 'Notes' }
+  const key = brief ? [...TASKS, ...SETUP, BANK].find((task) => seen.all.includes(`What: ${task.task}`))?.key : undefined
+  if (seen.toolNames.length === 0) return { text: key ? [...TASKS, ...SETUP, BANK].find((task) => task.key === key).title : seen.all.includes('bank') ? 'Bank imports' : seen.all.includes('new site') ? 'Site on the new layout' : 'Notes' }
   if (key !== undefined) return worker[key](seen)
   const given = seen.called.filter((name) => name === 'work_dispatch').length
   if (seen.all.includes('bank')) return given === 0 ? { tool: ['work_dispatch', fields(BANK)] } : { text: 'One piece is out.' }
   if (seen.all.includes('new layout')) {
-    if (given < TASKS.length) return { tool: ['work_dispatch', fields(TASKS[given])] }
+    if (given < SETUP.length + TASKS.length) return { tool: ['work_dispatch', fields(TASKS[given - SETUP.length])] }
     if (!seen.called.includes('work_post')) return { tool: ['work_post', { kind: 'note', text: 'The sitemap and the image pipeline touch different folders; both run now. The redirects wait for the sitemap.' }] }
     return { text: 'The pieces are out.' }
   }
+  if (seen.all.includes('new site')) return given < SETUP.length ? { tool: ['work_dispatch', fields(SETUP[given])] } : { text: 'The repo is set up.' }
   return { text: 'Nothing to do yet.' }
 }
 
@@ -165,8 +179,20 @@ try {
   const atlas = await command({ op: 'create', dir: repo('atlas-site') })
   const ledger = await command({ op: 'create', dir: repo('ledger-tools') })
   await command({ op: 'create', dir: repo('field-notes') })
+  const until = async (ready) => {
+    for (let waited = 0; waited < 90_000; waited += 500) {
+      const tasks = await command({ op: 'tasks', project: atlas.id })
+      if (ready(tasks)) return tasks
+      await sleep(500)
+    }
+    throw new Error('the seeded tasks did not get that far')
+  }
+  await command({ op: 'prompt', session: atlas.lead, person: 'Mara', text: 'Set the repo up for the new site: a preview for every branch, lint on commit.' })
+  await until((tasks) => tasks.length === SETUP.length && tasks.every((task) => task.state === 'done'))
   await command({ op: 'prompt', session: atlas.lead, person: 'Mara', text: 'Move the site to the new layout: sitemap, images, docs theme, Node 22. Keep the old URLs alive for a year.' })
   await command({ op: 'prompt', session: ledger.lead, person: 'Mara', text: 'Import the bank exports, split rows included.' })
+  const tasks = await until((rows) => rows.length === SETUP.length + TASKS.length)
+  await command({ op: 'prompt', session: tasks.find((task) => task.title === 'Move the image pipeline to sharp').session, person: 'Mara', text: 'Keep WebP as the output format.' })
   writeFileSync(join(root, 'look.json'), JSON.stringify({ url: rig.url, atlas: atlas.id, ledger: ledger.id, pid: process.pid }))
   say(`seeded; projects ${atlas.id} and ${ledger.id}; details in ${join(root, 'look.json')}; stop with SIGTERM`)
   const dump = setInterval(() => writeFileSync(join(root, 'calls.json'), JSON.stringify(rig.calls.map((call) => ({ decision: call.decision, tools: call.toolNames })))), 5000)
