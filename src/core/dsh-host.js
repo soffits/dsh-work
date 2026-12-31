@@ -100,7 +100,9 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
       return { exitCode, outputFile }
     },
 
-    async release() {},
+    async release(session) {
+      ctx.emit('work/release', { session })
+    },
 
     notify,
   }
