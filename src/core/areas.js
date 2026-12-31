@@ -15,3 +15,7 @@ export function overlap(first, second) {
   for (const a of first) for (const b of second) if (covers(a, b) || covers(b, a)) return [a, b]
   return undefined
 }
+
+export function outside(paths, areas) {
+  return paths.filter((path) => !areas.some((area) => covers(area, path)))
+}

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A work core as a second row, `@soffits/dsh-work/core`, off by default. A session adopted as a project's lead gets four tools (`work_dispatch`, `work_forward`, `work_post`, `work_board`) and loses every tool that writes files or starts or messages other agents. A dispatched task becomes a worker session in its own git worktree whose first message is a brief the program builds from the people's own messages and four word-limited fields. The program records every step in a ledger, runs the task's check command itself, sends a failed check back once, and tells the lead when the task settles. Workers ask people through `work_ask`; nobody else can answer. A `work-worker` preset comes with it, off until a profile enables it.
+- A work core as a second row, `@soffits/dsh-work/core`, off by default. A session adopted as a project's lead gets four tools (`work_dispatch`, `work_forward`, `work_post`, `work_board`) and loses every tool that writes files or starts or messages other agents. A dispatched task becomes a worker session in its own git worktree whose first message is a brief the program builds from the people's own messages and four word-limited fields. The program records every step in a ledger, runs the task's check command itself, sends a failed check back once, and tells the lead when the task settles. Workers ask people through `work_ask`; nobody else can answer. A task that passes is merged into the project by the program, unless it wrote outside its write areas or does not merge cleanly; then it waits for a person. A `work-worker` preset comes with it, off until a profile enables it.
 
 ## 0.4.0
 

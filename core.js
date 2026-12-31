@@ -22,6 +22,8 @@ export const Config = z.object({
     .description('The tools a project\'s lead keeps from its preset, besides the four work tools. It gets none that write files or start other agents.'),
   workerDenies: z.array(z.string()).default(['send_message'])
     .description('The tools a worker loses from its preset: agents talk through the board, not to each other.'),
+  routeWaitSeconds: z.natural().default(20)
+    .description('How long a worker waits for the provider of its route to appear, as after a start, before its task fails.'),
   checkTimeoutSeconds: z.natural().min(1).default(600)
     .description('How long a task\'s check command may run.'),
 })
@@ -109,12 +111,13 @@ export function apply(ctx, config) {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
+    roles: () => engine.roles(),
+    land: (task, { by }) => engine.land(task, { by }),
     async create({ dir }) {
-      const { session, id } = await host.lead({ dir })
-      return core.adopt({ session, dir, id })
+      return core.adopt({ session: await host.lead({ dir }), dir })
     },
-    adopt({ session, dir, id = session, width }) {
-      const project = engine.adopt({ id, dir, lead: session, width })
+    async adopt({ session, dir, id, width }) {
+      const project = engine.adopt({ id: id ?? (await host.place({ session, dir })), dir, lead: session, width })
       const agent = ctx.agents.get(session)
       if (agent !== undefined) decorate(agent)
       return project

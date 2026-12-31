@@ -3,12 +3,15 @@ import { randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { setPriority } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { attachToWorkspace, createSession, defaultModelOf, listWorkspaces, resolveAgent, selectSessionModel, sessionModelOf, workspaceDirectory } from '@soffits/dsh-plugin-sdk/channel'
 
 const TIMED_OUT = 124
 const CHECK_PRIORITY = 10
 const safe = (name) => String(name).replace(/[^\w.-]/g, '_')
+
+const IDENTITY = ['-c', 'user.name=work', '-c', 'user.email=work@localhost']
+const ROUTE_POLL_MS = 100
 
 function git(dir, args) {
   return new Promise((resolve, reject) => {
@@ -42,6 +45,33 @@ function carries(agent, id) {
 
 export function createDshHost({ ctx, config, stateDir, decorate, warn, notify }) {
   const kept = join(stateDir, 'kept')
+  const landing = new Map()
+
+  async function signed(dir) {
+    const name = await git(dir, ['config', 'user.name']).catch(() => '')
+    return name === '' ? IDENTITY : []
+  }
+
+  async function routed(provider) {
+    const listed = () => ctx.get('llm')?.listProviders().some((entry) => entry.id === provider) === true
+    const until = Date.now() + config.routeWaitSeconds * 1000
+    while (!listed()) {
+      if (Date.now() >= until) throw new Error(`no such route: ${provider} is not a provider here`)
+      await new Promise((resolve) => setTimeout(resolve, ROUTE_POLL_MS))
+    }
+  }
+
+  async function merge(project, task, attempt) {
+    if (await git(project.dir, ['status', '--porcelain', '--untracked-files=no']) !== '') return { held: 'the project folder has changes that are not committed' }
+    try {
+      await git(project.dir, [...(await signed(project.dir)), 'merge', '-q', '--no-edit', '-m', `work: task ${task.id}, ${task.title}`, attempt.head])
+    } catch {
+      await git(project.dir, ['merge', '--abort']).catch(() => {})
+      return { held: 'it does not merge cleanly into the project' }
+    }
+    return { landed: await git(project.dir, ['rev-parse', 'HEAD']) }
+  }
+
   return {
     async prepare({ project, task }) {
       const head = await git(project.dir, ['rev-parse', 'HEAD']).catch(() => undefined)
@@ -54,20 +84,47 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
     },
 
     async lead({ dir }) {
-      const agent = await createSession(ctx, { cwd: dir, preset: config.leadPreset, warn })
-      const session = sessionIdOf(agent)
+      return sessionIdOf(await createSession(ctx, { cwd: dir, preset: config.leadPreset, warn }))
+    },
+
+    async place({ session, dir }) {
       await attachToWorkspace(ctx, session, dir, warn)
       const registry = ctx.get('workspaceRegistry')
-      const workspace = listWorkspaces(ctx).find((entry) => workspaceDirectory(registry, entry) === dir)
-      return { session, id: workspace?.id ?? session }
+      if (typeof registry?.pinSession === 'function') await registry.pinSession(session).catch((error) => warn(`lead ${session} not pinned: ${error?.message ?? error}`))
+      return listWorkspaces(ctx).find((entry) => workspaceDirectory(registry, entry) === dir)?.id ?? session
+    },
+
+    async seal({ project, task, attempt }) {
+      const base = attempt.commits[project.dir]
+      if (base === undefined || attempt.dir === project.dir) return undefined
+      if (await git(attempt.dir, ['status', '--porcelain']) !== '') {
+        await git(attempt.dir, ['add', '-A'])
+        await git(attempt.dir, [...(await signed(attempt.dir)), 'commit', '-q', '-m', `work: task ${task.id}, ${task.title}`])
+      }
+      const head = await git(attempt.dir, ['rev-parse', 'HEAD'])
+      const changed = (await git(attempt.dir, ['diff', '--name-only', base, head])).split('\n').filter((path) => path !== '')
+      return { head, changed }
+    },
+
+    land({ project, task, attempt }) {
+      const next = (landing.get(project.id) ?? Promise.resolve()).then(() => merge(project, task, attempt))
+      landing.set(project.id, next.catch(() => {}))
+      return next
+    },
+
+    async discard({ project, attempt }) {
+      if (attempt.dir === project.dir) return
+      await git(project.dir, ['worktree', 'remove', '--force', attempt.dir]).catch((error) => warn(`worktree ${attempt.dir} not removed: ${error.message}`))
+      await git(project.dir, ['branch', '-q', '-D', `work/${basename(attempt.dir)}`]).catch(() => {})
     },
 
     async open({ project, task, attempt }) {
+      const selection = task.route ? parseRoute(task.route) : (await sessionModelOf(ctx, project.lead)) ?? defaultModelOf(ctx)
+      if (task.route) await routed(selection.provider)
       const agent = await createSession(ctx, { cwd: attempt.dir, preset: config.workerPreset, warn })
       const session = sessionIdOf(agent)
       const workspace = ctx.get('workspaceRegistry')?.list().find((entry) => entry.id === project.id)
       if (workspace !== undefined) await workspace.attachSession(session)
-      const selection = task.route ? parseRoute(task.route) : (await sessionModelOf(ctx, project.lead)) ?? defaultModelOf(ctx)
       if (selection !== undefined) await selectSessionModel(ctx, agent, selection)
       return session
     },

@@ -3,16 +3,30 @@ import assert from 'node:assert/strict'
 import { createEngine, isProgramRequest, requestId } from '../../src/core/engine.js'
 import { openLedger } from '../../src/core/ledger.js'
 
-function world({ checks = [] } = {}) {
+function world({ checks = [], changed = ['src/import/read.js'], lands = [], opens = [] } = {}) {
   let clock = 1_000
   const ledger = openLedger(':memory:', { now: () => (clock += 1) })
   const sent = []
   const released = []
   const notified = []
+  const discarded = []
+  const landed = []
   let sessions = 0
   const host = {
     prepare: async ({ task }) => ({ dir: `/wt/${task.id}`, commits: { '/repo': 'abc' } }),
-    open: async () => `worker-${(sessions += 1)}`,
+    open: async () => {
+      const fault = opens.shift()
+      if (fault !== undefined) throw new Error(fault)
+      return `worker-${(sessions += 1)}`
+    },
+    seal: async ({ attempt }) => ({ head: `head-${attempt.id}`, changed }),
+    land: async ({ attempt }) => {
+      const held = lands.shift()
+      if (held !== undefined) return { held }
+      landed.push(attempt.head)
+      return { landed: `merge-${attempt.id}` }
+    },
+    discard: async ({ attempt }) => { discarded.push(attempt.id) },
     send: async (session, message) => { sent.push({ session, ...message }) },
     keep: async (name) => `/kept/${name}`,
     check: async ({ name }) => ({ exitCode: checks.shift() ?? 0, outputFile: `/kept/${name}` }),
@@ -23,7 +37,7 @@ function world({ checks = [] } = {}) {
   engine.adopt({ id: 'p1', dir: '/repo', lead: 'lead-1' })
   const source = engine.heard('lead-1', { person: 'ana', message: 'm1', text: 'Make the importer handle empty files.', at: 500 })
   const piece = (extra = {}) => ({ title: 'Importer: empty files', task: 'Handle an empty input file.', areas: ['src/import'], doneWhen: 'An empty file imports as zero rows.', check: 'npm test', report: 'What changed.', sources: [source.id], ...extra })
-  return { ledger, engine, sent, released, notified, source, piece }
+  return { ledger, engine, host, sent, released, notified, discarded, landed, source, piece }
 }
 
 test('a dispatched task starts a worker that gets the brief and nothing else', async () => {
@@ -57,12 +71,13 @@ test('a settled task is checked by the program, posted on the board and told to 
   assert.deepEqual([notice.session, notice.id], ['lead-1', 'work:post:1'])
   assert.equal(notice.text, [
     'Task 1 "Importer: empty files" is done.',
+    'In the project as merge-1.',
     'Report: pass',
     'Changed: csv.js',
     'Checked: npm test',
     'Not checked: Windows paths',
     'Check: `npm test` exited 0 (output: /kept/attempt-1-check-1.txt)',
-    'Worker session: worker-1, in /wt/1',
+    'Worker session: worker-1',
     'Last answer: All done.',
     'Whole answer: /kept/attempt-1-answer.md',
   ].join('\n'))
@@ -162,4 +177,77 @@ test('every recorded step is announced once it is written', () => {
   assert.throws(() => ledger.post({ project: 'p1', author: 'x', kind: 'gossip', text: 'x' }))
   ledger.post({ project: 'p1', author: 'ana', kind: 'note', text: 'hello' })
   assert.deepEqual(seen, ['p1 project', 'p1 post'])
+})
+
+const finish = async (engine, session, state = 'pass') => {
+  engine.report(session, { state, changed: 'x' })
+  return engine.turnEnded(session, { program: true, answer: 'Done.' })
+}
+
+test('a task that passes is merged into the project by the program and its folder removed', async () => {
+  const { engine, ledger, sent, discarded, landed, piece } = world()
+  await engine.dispatch('lead-1', piece())
+  await finish(engine, 'worker-1')
+  const task = ledger.task(1)
+  assert.deepEqual([task.state, task.landed, ledger.attempt(1).head], ['done', 'merge-1', 'head-1'])
+  assert.deepEqual([landed, discarded], [['head-1'], [1]])
+  assert.match(sent.at(-1).text, /is done\.\nIn the project as merge-1\./)
+})
+
+test('a task that wrote outside its area is not merged and waits for a person', async () => {
+  const { engine, ledger, sent, discarded, landed, piece } = world({ changed: ['src/import/read.js', 'package.json'] })
+  await engine.dispatch('lead-1', piece())
+  await finish(engine, 'worker-1')
+  assert.deepEqual([ledger.task(1).state, ledger.task(1).landed, landed, discarded], ['review', null, [], []])
+  assert.match(sent.at(-1).text, /is review\.\nNot in the project yet: it wrote outside its area \(package\.json\)\./)
+  await assert.rejects(engine.land(2, { by: 'ana' }), /task 2 is not waiting for review/)
+  const done = await engine.land(1, { by: 'ana' })
+  assert.deepEqual([done.state, done.landed, landed, discarded], ['done', 'merge-1', ['head-1'], [1]])
+  assert.equal(ledger.board('p1').at(-1).text, 'ana accepted task 1; it is in the project as merge-1.')
+})
+
+test('a task that does not merge cleanly waits for a person, and stays there until it does', async () => {
+  const { engine, ledger, sent, piece } = world({ lands: ['it does not merge cleanly into the project', 'it does not merge cleanly into the project'] })
+  await engine.dispatch('lead-1', piece())
+  await finish(engine, 'worker-1')
+  assert.equal(ledger.task(1).state, 'review')
+  assert.match(sent.at(-1).text, /Not in the project yet: it does not merge cleanly into the project\./)
+  await assert.rejects(engine.land(1, { by: 'ana' }), /task 1 is not in the project: it does not merge cleanly/)
+  assert.equal(ledger.task(1).state, 'review')
+})
+
+test('a report with issues is never merged by the program', async () => {
+  const { engine, ledger, landed, piece } = world()
+  await engine.dispatch('lead-1', piece())
+  await finish(engine, 'worker-1', 'issues')
+  assert.deepEqual([ledger.task(1).state, landed, ledger.attempt(1).head], ['review', [], 'head-1'])
+})
+
+test('a worker that cannot start fails its task at once, and the lead reads why in the answer to its call', async () => {
+  const { engine, ledger, sent, discarded, piece } = world({ opens: ['no such route nope/x'] })
+  await assert.rejects(engine.dispatch('lead-1', piece({ route: 'nope/x' })), /task 1 is recorded and failed: The worker could not start: no such route nope\/x/)
+  assert.deepEqual([ledger.task(1).state, ledger.attempt(1).session, discarded, sent.length], ['failed', null, [1], 0])
+  assert.equal(ledger.board('p1').at(-1).kind, 'report')
+  const started = await engine.dispatch('lead-1', piece())
+  assert.equal(started.session, 'worker-1')
+  await engine.recover()
+  assert.deepEqual(sent.map((message) => message.id), ['work:brief:2'])
+})
+
+test('after a stop between recording an attempt and opening its session, the attempt is opened and briefed', async () => {
+  const { engine, ledger, sent, source } = world()
+  const task = ledger.dispatch({ project: 'p1', title: 'T', task: 'Do it.', areas: ['a'], doneWhen: 'Done.', report: 'What.', sources: [source.id] })
+  ledger.begin(task.id, { dir: '/wt/1', brief: 'THE BRIEF', commits: {} })
+  await engine.recover()
+  assert.deepEqual([ledger.attempt(1).session, sent.map((message) => [message.session, message.id, message.text])], ['worker-1', [['worker-1', 'work:brief:1', 'THE BRIEF']]])
+  await engine.recover()
+  assert.equal(sent.length, 1)
+})
+
+test('a project keeps one lead, and every session of the work can be told by its role', async () => {
+  const { engine, piece } = world()
+  assert.throws(() => engine.adopt({ id: 'p1', dir: '/repo', lead: 'lead-2' }), /project p1 already has a lead conversation/)
+  assert.equal(engine.adopt({ id: 'p1', dir: '/repo', lead: 'lead-1' }).lead, 'lead-1')
+  await engine.dispatch('lead-1', piece())
+  assert.deepEqual(engine.roles(), [{ session: 'lead-1', project: 'p1', role: 'lead' }, { session: 'worker-1', project: 'p1', task: 1, state: 'running', attempt: 'running', role: 'worker' }])
 })

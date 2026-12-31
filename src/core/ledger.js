@@ -10,8 +10,8 @@ const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE project (id TEXT PRIMARY KEY, dir TEXT NOT NULL, lead TEXT NOT NULL UNIQUE, width INTEGER NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE source (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), person TEXT NOT NULL, session TEXT NOT NULL, message TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (session, message));
-CREATE TABLE task (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), title TEXT NOT NULL, task TEXT NOT NULL, areas TEXT NOT NULL, done_when TEXT NOT NULL, check_command TEXT NOT NULL, report_what TEXT NOT NULL, sources TEXT NOT NULL, route TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE attempt (id INTEGER PRIMARY KEY AUTOINCREMENT, task INTEGER NOT NULL REFERENCES task(id), route TEXT, session TEXT UNIQUE, dir TEXT NOT NULL, brief TEXT NOT NULL, commits TEXT NOT NULL, state TEXT NOT NULL, report TEXT, answer_clip TEXT, answer_file TEXT, checks INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, ended_at INTEGER);
+CREATE TABLE task (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), title TEXT NOT NULL, task TEXT NOT NULL, areas TEXT NOT NULL, done_when TEXT NOT NULL, check_command TEXT NOT NULL, report_what TEXT NOT NULL, sources TEXT NOT NULL, route TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, landed TEXT);
+CREATE TABLE attempt (id INTEGER PRIMARY KEY AUTOINCREMENT, task INTEGER NOT NULL REFERENCES task(id), route TEXT, session TEXT UNIQUE, dir TEXT NOT NULL, brief TEXT NOT NULL, commits TEXT NOT NULL, state TEXT NOT NULL, report TEXT, answer_clip TEXT, answer_file TEXT, checks INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, ended_at INTEGER, head TEXT);
 CREATE TABLE post (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), task INTEGER REFERENCES task(id), author TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, file TEXT, names TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE ask (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), task INTEGER NOT NULL REFERENCES task(id), attempt INTEGER NOT NULL REFERENCES attempt(id), kind TEXT NOT NULL, question TEXT NOT NULL, options TEXT NOT NULL, state TEXT NOT NULL, answer TEXT, answered_by TEXT, at INTEGER NOT NULL, answered_at INTEGER);
 CREATE TABLE evidence (id INTEGER PRIMARY KEY AUTOINCREMENT, attempt INTEGER NOT NULL REFERENCES attempt(id), command TEXT NOT NULL, exit_code INTEGER NOT NULL, output_file TEXT NOT NULL, at INTEGER NOT NULL);
@@ -183,6 +183,19 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
       return attempt(attemptId)
     },
 
+    seal(attemptId, head) {
+      run('UPDATE attempt SET head = ? WHERE id = ?', head, attemptId)
+      return attempt(attemptId)
+    },
+
+    briefed: (attemptId) => one("SELECT seq FROM event WHERE kind = 'brief' AND json_extract(refs, '$.attempt') = ?", attemptId) !== undefined,
+    unbound: () => all("SELECT * FROM attempt WHERE state = 'running' AND session IS NULL ORDER BY id"),
+    live: () => all("SELECT * FROM attempt WHERE state = 'running' AND session IS NOT NULL ORDER BY id"),
+    roles: () => [
+      ...all('SELECT lead AS session, id AS project FROM project').map((row) => ({ ...row, role: 'lead' })),
+      ...all('SELECT attempt.session AS session, task.project AS project, task.id AS task, task.state AS state, attempt.state AS attempt FROM attempt JOIN task ON task.id = attempt.task WHERE attempt.session IS NOT NULL ORDER BY attempt.id').map((row) => ({ ...row, role: 'worker' })),
+    ],
+
     report(attemptId, { state, changed = '', checked = '', notChecked = '', open = '' }) {
       return atomic(() => {
         const row = requireAttempt(attemptId)
@@ -217,15 +230,27 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
       return { state: row.report?.state === 'pass' ? 'done' : 'review' }
     },
 
-    settle(attemptId, { state, answerClip = '', answerFile = null }) {
+    settle(attemptId, { state, answerClip = '', answerFile = null, landed = null }) {
       return atomic(() => {
         const row = requireAttempt(attemptId)
         const parent = requireTask(row.task)
         if (!TASK_STATES.includes(state) || state === 'queued' || state === 'running') throw new Refused(`an attempt settles as review, done, failed or blocked, not ${state}`)
         run("UPDATE attempt SET state = 'settled', answer_clip = ?, answer_file = ?, ended_at = ? WHERE id = ?", answerClip, answerFile, now(), attemptId)
         setTaskState(parent, state)
-        record(parent.project, 'settle', { task: parent.id, attempt: row.id, state })
+        if (landed !== null) run('UPDATE task SET landed = ? WHERE id = ?', landed, parent.id)
+        record(parent.project, 'settle', { task: parent.id, attempt: row.id, state, ...(landed === null ? {} : { landed }) })
         return task(parent.id)
+      })
+    },
+
+    accept(taskId, { by, landed = null }) {
+      return atomic(() => {
+        const row = requireTask(taskId)
+        if (row.state !== 'review') throw new Refused(`task ${taskId} is ${row.state}, not review`)
+        setTaskState(row, 'done')
+        if (landed !== null) run('UPDATE task SET landed = ? WHERE id = ?', landed, taskId)
+        record(row.project, 'accept', { task: row.id, by, ...(landed === null ? {} : { landed }) })
+        return task(taskId)
       })
     },
 

@@ -25,7 +25,7 @@ export function apply(ctx) {
     if (!existsSync(file)) return
     const command = JSON.parse(readFileSync(file, 'utf8'))
     rmSync(file)
-    writeFileSync(file + '.done', JSON.stringify(ctx.workCore.adopt(command)))
+    ctx.workCore.adopt(command).then((project) => writeFileSync(file + '.done', JSON.stringify(project)), (error) => writeFileSync(file + '.done', JSON.stringify({ error: String(error?.stack ?? error) })))
   }, 100)
   ctx.effect(() => () => clearInterval(timer))
 }
@@ -101,10 +101,13 @@ try {
   assert.equal(source.text, 'E2E-LEAD: please create out.txt in this project.')
   assert.deepEqual(JSON.parse(task.sources), [source.id])
   assert.deepEqual(evidence, [1, 0])
-  assert.deepEqual(events, ['project', 'dispatch', 'begin', 'report', 'check', 'report', 'check', 'settle', 'post', 'wake'])
+  assert.deepEqual(events, ['project', 'dispatch', 'begin', 'brief', 'report', 'check', 'report', 'check', 'settle', 'post', 'wake'])
   assert.notEqual(attempt.dir, rig.work)
-  assert.equal(readFileSync(join(attempt.dir, 'out.txt'), 'utf8'), 'fixed\n')
-  assert.ok(!existsSync(join(rig.work, 'out.txt')))
+  assert.equal(readFileSync(join(rig.work, 'out.txt'), 'utf8'), 'fixed\n')
+  assert.ok(!existsSync(attempt.dir), 'the worktree of a landed task is still there')
+  assert.equal(task.landed, execFileSync('git', ['rev-parse', 'HEAD'], { cwd: rig.work, encoding: 'utf8' }).trim())
+  assert.equal(task.landed, attempt.head)
+  assert.equal(execFileSync('git', ['branch', '--list', 'work/*'], { cwd: rig.work, encoding: 'utf8' }).trim(), '')
   assert.match(attempt.brief, /> E2E-LEAD: please create out\.txt in this project\./)
 
   const leadCall = rig.calls.find((call) => call.decision.tool?.[0] === 'work_dispatch')
