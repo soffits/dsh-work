@@ -1,5 +1,6 @@
 import { viewerOf } from './access.js'
 import { liveRows } from './live.js'
+import { createProjectRoutes, standingOf } from './projects.js'
 import { COLUMNS, boardTime, mentions, participants, recipients, roomOf, sameSession, sessionName, shortId, unreadOf, visible } from './rooms.js'
 
 export const PREFIX = '/api/work'
@@ -25,10 +26,11 @@ async function body(request) {
   }
 }
 
-export function createRoutes({ board, sessions, mainSession, marks, people, identity, settings, changes, streams, strings }) {
+export function createRoutes({ board, sessions, mainSession, marks, people, identity, settings, changes, streams, strings, core = () => undefined, workspaces = () => [] }) {
   const { access, owner, names, assistant = '', general, doneDays } = settings
   const everyone = new Set([owner, ...Object.keys(access), ...Object.keys(names)].filter(Boolean).map(id => id.toLowerCase()))
   const alias = assistant.toLowerCase()
+  const nameOf = viewer => viewer.name ?? names[viewer.person] ?? viewer.person
   const isGeneral = entry => entry?.kind === 'topic' && String(entry.title).trim().toLowerCase() === general.toLowerCase()
 
   const handle = fn => async request => {
@@ -142,7 +144,7 @@ export function createRoutes({ board, sessions, mainSession, marks, people, iden
     const generalRoom = generalRow ? { ...card(generalRow), general: true } : generalMissing ? { id: 'general', kind: 'topic', general: true, title: general, count: 0, unread: 0, mentioned: 0, last: null, latest: null, pending: true } : null
     const byLatest = (a, b) => String(b.latest ?? '').localeCompare(String(a.latest ?? ''))
     return json(200, {
-      me: { person: viewer.person, name: viewer.name ?? names[viewer.person] ?? viewer.person, level: viewer.level },
+      me: { person: viewer.person, name: nameOf(viewer), level: viewer.level },
       today: snap.today,
       columns: COLUMNS,
       rooms: [...rooms].sort(byLatest),
@@ -307,7 +309,7 @@ export function createRoutes({ board, sessions, mainSession, marks, people, iden
     const { snap, open, topics, chats } = await seen(viewer)
     const archivedIds = sessions.archived()
     const counted = (await withCounts(viewer, [...open, ...topics, ...chats], snap.zone)).filter(row => row.entry.kind !== 'room' || !archivedIds.has(row.entry.session) || row.unread > 0)
-    return json(200, { mentions: counted.reduce((n, row) => n + row.mentioned, 0), unread: counted.reduce((n, row) => n + row.unread, 0) })
+    return json(200, { mentions: counted.reduce((n, row) => n + row.mentioned, 0), unread: counted.reduce((n, row) => n + row.unread, 0), ...standingOf(core, viewer) })
   })
 
   const events = handle(async (request, viewer) =>
@@ -327,5 +329,6 @@ export function createRoutes({ board, sessions, mainSession, marks, people, iden
     get('/summary', summary),
     get('/events', events),
     get('/strings', words),
+    ...createProjectRoutes({ core, sessions, workspaces, nameOf, handle, json, body, get, post: postRoute }),
   ]
 }

@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import z from '@deepseek-ai/schemastery'
+import { listWorkspaces } from '@soffits/dsh-plugin-sdk/channel'
 import { createEventStreams, createPeople, expandHome, personKey, readLocales, tables } from '@soffits/dsh-plugin-sdk/host'
 import { LEVELS } from './src/access.js'
 import { createBoard } from './src/board.js'
@@ -71,6 +72,8 @@ export function apply(ctx, config) {
   const routes = createRoutes({
     board, sessions, mainSession, marks, people, changes, streams,
     identity: () => ctx.get('requestIdentity'),
+    core: () => ctx.get('workCore'),
+    workspaces: () => listWorkspaces(ctx),
     strings: () => readLocales(localeDir, { warn }).then(tables),
     settings: {
       access: lower(config.access),
@@ -83,6 +86,9 @@ export function apply(ctx, config) {
   })
   for (const route of routes) ctx.connection.fetch.register(route)
   for (const event of ['agent/created', 'agent/status', 'agent/disposed']) ctx.on(event, () => changes.announce('live'))
+  ctx.inject(['workCore'], scope => {
+    scope.effect(() => scope.workCore.subscribe(() => changes.announce('core')), 'work: core changes')
+  })
   const settling = new Set()
   for (const event of ['workspace/session-archived', 'workspace/session-unarchiving']) {
     ctx.on(event, () => {
