@@ -17,7 +17,8 @@ export function settleNotice({ task, attempt, evidence, held }) {
   const check = evidence === undefined ? [] : [`Check: \`${evidence.command}\` exited ${evidence.exit_code} (output: ${evidence.output_file})`]
   const answer = attempt.answer_clip === '' || attempt.answer_clip === null ? [] : [`Last answer: ${attempt.answer_clip}`, ...(attempt.answer_file === null ? [] : [`Whole answer: ${attempt.answer_file}`])]
   const landed = typeof task.landed === 'string'
-  const landing = landed ? [`In the project as ${task.landed}.`] : held === undefined ? [] : [`Not in the project yet: ${held}.`]
+  const waits = task.state === 'review' && attempt.head !== null && attempt.head !== undefined ? ['A person accepts and merges it on the project page; nobody merges it by hand.'] : []
+  const landing = landed ? [`In the project as ${task.landed}.`] : [...(held === undefined ? [] : [`Not in the project yet: ${held}.`]), ...waits]
   return clip([`Task ${task.id} "${task.title}" is ${task.state}.`, ...landing, ...reportLines(attempt.report), ...check, ...(attempt.session === null ? [] : [landed ? `Worker session: ${attempt.session}` : `Worker session: ${attempt.session}, in ${attempt.dir}`]), ...answer].join('\n'), LIMITS.clip.settle)
 }
 

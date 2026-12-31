@@ -199,7 +199,7 @@ test('a task that wrote outside its area is not merged and waits for a person', 
   await engine.dispatch('lead-1', piece())
   await finish(engine, 'worker-1')
   assert.deepEqual([ledger.task(1).state, ledger.task(1).landed, landed, discarded], ['review', null, [], []])
-  assert.match(sent.at(-1).text, /is review\.\nNot in the project yet: it wrote outside its area \(package\.json\)\./)
+  assert.match(sent.at(-1).text, /is review\.\nNot in the project yet: it wrote outside its area \(package\.json\)\.\nA person accepts and merges it on the project page; nobody merges it by hand\./)
   await assert.rejects(engine.land(2, { by: 'ana' }), /task 2 is not waiting for review/)
   const done = await engine.land(1, { by: 'ana' })
   assert.deepEqual([done.state, done.landed, landed, discarded], ['done', 'merge-1', ['head-1'], [1]])
