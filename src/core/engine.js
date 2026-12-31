@@ -77,6 +77,7 @@ export function createEngine({ ledger, host }) {
   }
 
   async function publish({ project, task, author, kind, text, names, from }) {
+    for (const name of names) if (name !== 'lead' && ledger.task(Number(name))?.project !== project) throw new Refused(`${name} is neither "lead" nor a task of this project`)
     const post = ledger.post({ project, task, author, kind, text: capPost(text), names })
     for (const name of names) {
       if (name === 'lead') {
@@ -108,7 +109,7 @@ export function createEngine({ ledger, host }) {
       if (strayed.length > 0) held = `it wrote outside its area (${clip(strayed.join(', '), 300)})`
       else ({ held, landed = null } = await host.land({ project, task: before, attempt: ledger.attempt(attempt.id) }))
     }
-    const task = ledger.settle(attempt.id, { state: held === undefined ? state : 'review', answerClip: clip(answer, LIMITS.clip.post), answerFile: file, landed })
+    const task = ledger.settle(attempt.id, { state: held === undefined ? state : 'review', answerClip: clip(answer, LIMITS.clip.post), answerFile: file, landed, held: held ?? null })
     await host.release(attempt.session)
     if (landed !== null) await host.discard({ project, attempt })
     await announce(ledger.attempt(attempt.id), { held })
@@ -127,6 +128,7 @@ export function createEngine({ ledger, host }) {
     },
 
     roles: () => ledger.roles(),
+    questions: () => ledger.openAsks(),
 
     async land(taskId, { by }) {
       const task = ledger.task(taskId)
@@ -189,7 +191,14 @@ export function createEngine({ ledger, host }) {
       if (project === undefined) return undefined
       return {
         project,
-        tasks: ledger.tasks(projectId).map((task) => ({ ...task, attempts: ledger.attempts(task.id).map(({ brief, ...attempt }) => attempt) })),
+        tasks: ledger.tasks(projectId).map((task) => ({
+          ...task,
+          waiting: ledger.waitingOn(task.id) ?? null,
+          attempts: ledger.attempts(task.id).map(({ brief, ...attempt }) => {
+            const last = ledger.evidence(attempt.id).at(-1)
+            return { ...attempt, check: last === undefined ? null : { command: last.command, exit_code: last.exit_code, output_file: last.output_file } }
+          }),
+        })),
         posts: ledger.board(projectId),
         questions: ledger.asks(projectId),
         sources: ledger.recentSources(projectId, project.lead),

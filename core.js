@@ -112,6 +112,7 @@ export function apply(ctx, config) {
       return () => listeners.delete(listener)
     },
     roles: () => engine.roles(),
+    questions: () => engine.questions(),
     land: (task, { by }) => engine.land(task, { by }),
     async create({ dir }) {
       return core.adopt({ session: await host.lead({ dir }), dir })

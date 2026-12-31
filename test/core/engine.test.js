@@ -251,3 +251,28 @@ test('a project keeps one lead, and every session of the work can be told by its
   await engine.dispatch('lead-1', piece())
   assert.deepEqual(engine.roles(), [{ session: 'lead-1', project: 'p1', role: 'lead' }, { session: 'worker-1', project: 'p1', task: 1, state: 'running', attempt: 'running', role: 'worker' }])
 })
+
+test('a post can name only the lead and tasks of its own project', async () => {
+  const { engine, ledger, sent, source, piece } = world()
+  await engine.dispatch('lead-1', piece())
+  engine.adopt({ id: 'p2', dir: '/other', lead: 'lead-2' })
+  const before = [sent.length, ledger.board('p2').length]
+  await assert.rejects(engine.say('p2', { by: 'ana', text: 'Stop.', names: [1] }), /1 is neither "lead" nor a task of this project/)
+  await assert.rejects(engine.post('worker-1', { text: 'x', names: ['t99'] }), /t99 is neither "lead" nor a task of this project/)
+  assert.deepEqual([sent.length, ledger.board('p2').length], before)
+  assert.equal(source.project, 'p1')
+})
+
+test('a page reads why a task waits, why it is held and how its last check went without reading posts', async () => {
+  const { engine, piece } = world({ changed: ['package.json'] })
+  await engine.dispatch('lead-1', piece())
+  await engine.dispatch('lead-1', piece({ title: 'Second' }))
+  await engine.ask('worker-1', { question: 'Which?' })
+  assert.deepEqual(engine.overview('p1').tasks.map((task) => task.waiting), [null, { task: 1, areas: ['src/import', 'src/import'] }])
+  assert.deepEqual(engine.questions().map((ask) => [ask.project, ask.task, ask.title, ask.question]), [['p1', 1, 'Importer: empty files', 'Which?']])
+  await engine.answer(1, { by: 'ana', text: 'The first.' })
+  await finish(engine, 'worker-1')
+  const [first] = engine.overview('p1').tasks
+  assert.deepEqual([first.state, first.held, first.attempts[0].check], ['review', 'it wrote outside its area (package.json)', { command: 'npm test', exit_code: 0, output_file: '/kept/attempt-1-check-1.txt' }])
+  assert.equal((await engine.land(1, { by: 'ana' })).held, null)
+})
