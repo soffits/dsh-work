@@ -60,11 +60,11 @@
     }
   },
   "scripts": {
-    "check": "for f in index.js client.js src/*.js test/*.js; do node --check \"$f\" || exit 1; done",
-    "test": "node --test test/*.test.js"
+    "check": "for f in index.js client.js src/*.js src/core/*.js test/*.js test/core/*.js; do node --check \"$f\" || exit 1; done",
+    "test": "node --test test/*.test.js test/core/*.test.js"
   },
   "engines": {
-    "node": ">=22",
+    "node": ">=22.13",
     "dsh": ">=0.2.2-rc.1 <0.5.0-0"
   },
   "dependencies": {
