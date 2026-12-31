@@ -111,6 +111,7 @@ export function apply(ctx, config) {
     engine,
     summary: () => engine.summary(),
     overview: (id) => engine.overview(id),
+    events: (id, after) => engine.events(id, after),
     answer: (ask, { by, text }) => engine.answer(ask, { by, text }),
     say: (id, { by, text, names }) => engine.say(id, { by, text, names }),
     subscribe(listener) {

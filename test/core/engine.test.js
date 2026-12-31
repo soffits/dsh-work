@@ -312,3 +312,17 @@ test('a question still open when its worker settles is closed, since nobody is l
   assert.deepEqual([ledger.task(1).state, engine.questions().length, ledger.askRow(1).state], ['done', 0, 'moot'])
   await assert.rejects(engine.answer(1, { by: 'ana', text: 'Skip.' }), /question 1 is moot/)
 })
+
+test('a page can draw a project whole: every message of a person, every step, and which tasks share a write area', async () => {
+  const { engine, piece } = world()
+  await engine.dispatch('lead-1', piece())
+  await engine.dispatch('lead-1', piece({ title: 'Second', areas: ['src/import/csv.js'] }))
+  await engine.dispatch('lead-1', piece({ title: 'Third', areas: ['docs'] }))
+  engine.heard('worker-1', { person: 'ana', message: 'm9', text: 'Keep the header row.', at: 900 })
+  const view = engine.overview('p1')
+  assert.deepEqual(view.sources.map((row) => [row.session, row.text]), [['lead-1', 'Make the importer handle empty files.'], ['worker-1', 'Keep the header row.']])
+  assert.deepEqual(view.overlaps, [[1, 2, ['src/import', 'src/import/csv.js']]])
+  const kinds = engine.events('p1').map((event) => event.kind)
+  assert.deepEqual(kinds.slice(0, 4), ['project', 'dispatch', 'begin', 'brief'])
+  assert.deepEqual(engine.events('p1', engine.events('p1').at(-2).seq).length, 1)
+})

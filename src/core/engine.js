@@ -1,4 +1,4 @@
-import { outside } from './areas.js'
+import { outside, overlap } from './areas.js'
 import { buildBrief } from './brief.js'
 import { LIMITS, Refused, capPost } from './ledger.js'
 import { clip } from './words.js'
@@ -202,9 +202,10 @@ export function createEngine({ ledger, host }) {
     overview(projectId) {
       const project = ledger.project(projectId)
       if (project === undefined) return undefined
+      const tasks = ledger.tasks(projectId)
       return {
         project,
-        tasks: ledger.tasks(projectId).map((task) => ({
+        tasks: tasks.map((task) => ({
           ...task,
           waiting: ledger.waitingOn(task.id) ?? null,
           attempts: ledger.attempts(task.id).map(({ brief, ...attempt }) => {
@@ -214,8 +215,16 @@ export function createEngine({ ledger, host }) {
         })),
         posts: ledger.board(projectId),
         questions: ledger.asks(projectId),
-        sources: ledger.recentSources(projectId, project.lead),
+        sources: ledger.projectSources(projectId),
+        overlaps: tasks.flatMap((first, at) => tasks.slice(at + 1).flatMap((second) => {
+          const shared = overlap(first.areas, second.areas)
+          return shared === undefined ? [] : [[first.id, second.id, shared]]
+        })),
       }
+    },
+
+    events(projectId, after = 0) {
+      return ledger.events(projectId, after)
     },
 
     summary() {
