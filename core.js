@@ -83,8 +83,18 @@ export function apply(ctx, config) {
   ctx.on('agent/created', ({ agent }) => { decorate(agent) })
   for (const agent of ctx.agents.list()) decorate(agent)
 
+  function hear(id, message) {
+    const source = message?.source
+    if (source?.kind !== 'user' || isProgramRequest(source.rpcId) || roleOf(id) === undefined) return
+    engine.heard(id, { person: source.principal?.name ?? source.principal?.id ?? 'person', message: message.id, text: textOf(message.content), at: Date.now() })
+  }
+
   ctx.on('session/event', (session, event) => {
     const id = session.id
+    if (event.type === 'agent/inbox/spliced') {
+      for (const message of event.data?.inserted ?? []) hear(id, message)
+      return
+    }
     if (event.type === 'turn/start') {
       turns.set(id, { program: false, answer: '' })
       return
@@ -94,9 +104,7 @@ export function apply(ctx, config) {
     if (event.type === 'user/message') {
       const source = event.data?.source
       if (isProgramRequest(source?.rpcId)) turn.program = true
-      else if (source?.kind === 'user' && roleOf(id) !== undefined) {
-        engine.heard(id, { person: source.principal?.name ?? source.principal?.id ?? 'person', message: event.data.id, text: textOf(event.data.content), at: Date.now() })
-      }
+      else hear(id, event.data)
     } else if (event.type === 'assistant/message') {
       const said = textOf(event.data?.content)
       if (said !== '') turn.answer = said

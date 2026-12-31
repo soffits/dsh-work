@@ -11,3 +11,4 @@
 - A model bridge can offer tools of its own that never pass through DSH's tool list. Seen with a real model: a worker reached a bridge tool that opens a new top-level session and had the work done there, outside the ledger. The core cannot take such a tool away; the bridge has to, per preset.
 - The lead's fields (`title`, `task`, `done_when`, `report`) are capped and the brief says they add no requirement, but a lead can still phrase an instruction inside them; nothing reads them for that.
 - A worker's environment still carries the home's credentials (git, package registries); the publish gate is a pattern on shell commands.
+- The reasons a task is held are English sentences made by the core; the page shows them as they are in every language.
