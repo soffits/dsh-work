@@ -112,6 +112,11 @@ export function apply(ctx, config) {
       return () => listeners.delete(listener)
     },
     roles: () => engine.roles(),
+    projectOf(session) {
+      const role = roleOf(session)
+      if (role === undefined) return undefined
+      return { id: role === 'lead' ? ledger.projectOfLead(session).id : ledger.task(ledger.attemptOfSession(session).task).project, role }
+    },
     questions: () => engine.questions(),
     land: (task, { by }) => engine.land(task, { by }),
     async create({ dir }) {
