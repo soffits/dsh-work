@@ -44,7 +44,7 @@ export function leadTools(engine, session) {
       'Give one piece of the work to a worker. The program builds the brief from the people\'s own messages (sources) and these fields, starts the worker, checks the result and tells you when it settles; end your turn after dispatching. A task whose write area overlaps a running one waits for it.',
       {
         title: text(`Which piece this is, at most ${words.title} words. It adds no requirement.`),
-        task: text(`What this piece covers, at most ${words.task} words. The requirement is the people's own words; this only says which part of it.`),
+        task: text(`Which part of the request this piece is, at most ${words.task} words. Leave it out when the piece is the whole request. It adds no requirement and no instruction: what the people asked is in their own words, and a fact you found that the worker should know goes on the board with work_post before you dispatch.`),
         areas: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Paths inside the project this worker may write. "." is the whole project.' },
         done_when: text(`What is true when the piece is done, at most ${words.doneWhen} words.`),
         check: text('One shell command, run by the program in the worker\'s folder after its report, that exits 0 when the piece is done. Empty when no command can tell.'),
@@ -52,7 +52,7 @@ export function leadTools(engine, session) {
         sources: { type: 'array', items: { type: 'integer' }, description: 'Source ids of the people\'s messages this piece comes from (work_board lists them). Left out: the newest message a person wrote to you.' },
         route: text('provider/model, or provider/model@effort, for this worker. Left out: the project\'s default.'),
       },
-      ['title', 'task', 'areas', 'done_when', 'report'],
+      ['title', 'areas', 'done_when', 'report'],
       ({ done_when: doneWhen, ...rest }) => engine.dispatch(session, { ...rest, doneWhen }),
     ),
     tool(

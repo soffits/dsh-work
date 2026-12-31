@@ -1,6 +1,6 @@
 {
   "width": 4,
-  "words": { "title": 20, "task": 120, "doneWhen": 60, "report": 40, "post": 100 },
+  "words": { "title": 20, "task": 60, "doneWhen": 60, "report": 40, "post": 100 },
   "clip": { "settle": 3000, "post": 1200, "source": 6000 },
   "checkRetries": 1
 }

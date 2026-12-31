@@ -40,7 +40,7 @@ test('a task needs a person\'s message, a write area and fields within their lim
   assert.throws(() => ledger.dispatch(piece({ sources: [] })), Refused)
   assert.throws(() => ledger.dispatch(piece({ sources: [99] })), /not a message of a person in this project/)
   assert.throws(() => ledger.dispatch(piece({ areas: [] })), /where it may write/)
-  assert.throws(() => ledger.dispatch(piece({ task: Array(LIMITS.words.task + 1).fill('word').join(' ') })), /task is 121 words; the limit is 120/)
+  assert.throws(() => ledger.dispatch(piece({ task: Array(LIMITS.words.task + 1).fill('word').join(' ') })), /task is 61 words; the limit is 120/)
   assert.throws(() => ledger.dispatch(piece({ check: 'npm test\nrm -rf x' })), /one command/)
   assert.equal(ledger.tasks('p1').length, 0)
   const task = ledger.dispatch(piece())
@@ -148,6 +148,10 @@ test('the brief is the fixed page, their words as written, and the lead\'s four 
   const cut = buildBrief({ task: { ...task, check_command: '' }, sources: [long], posts: 0 })
   assert.match(cut, new RegExp(`work_board\` with \`source: ${long.id}\``))
   assert.match(cut, /No command checks this piece/)
+  assert.match(cut, /What: Handle an empty input file in the importer\./)
+  const whole = ledger.dispatch(piece({ task: undefined }))
+  assert.equal(whole.task, '')
+  assert.match(buildBrief({ task: whole, sources: [long], posts: 0 }), /What: the whole request\n/)
 })
 
 test('a ledger of another version is refused, not guessed at', () => {

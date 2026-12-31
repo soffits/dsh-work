@@ -124,7 +124,7 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
       })
     },
 
-    dispatch({ project: projectId, title, task: text, areas, doneWhen, check = '', report, sources, route }) {
+    dispatch({ project: projectId, title, task: text = '', areas, doneWhen, check = '', report, sources, route }) {
       return atomic(() => {
         if (project(projectId) === undefined) throw new Refused(`no project ${projectId}`)
         if (!Array.isArray(sources) || sources.length === 0) throw new Refused('a task names at least one message of a person as its source')
