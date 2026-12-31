@@ -602,6 +602,7 @@ button.wk-section{cursor:pointer;min-height:36px}
               })]))
     }
 
+    const shortLanded = landed => landed.split(', ').map(part => (part.includes('@') ? `${part.slice(0, part.indexOf('@'))}@${part.slice(part.indexOf('@') + 1, part.indexOf('@') + 8)}` : part.slice(0, 7))).join(', ')
     const dotOf = state => (state === 'running' ? 'ongoing' : state === 'idle' ? 'done' : 'idle')
     const dotStyle = (kit, state) => (state === 'done' ? { background: 'none', boxShadow: `inset 0 0 0 1.5px ${kit.toneColor('ok')}` } : { background: kit.toneColor(TASK_TONE[state] ?? 'muted') })
 
@@ -696,7 +697,7 @@ button.wk-section{cursor:pointer;min-height:36px}
           h('span', { className: 'wk-mono' }, task.areas.join(', ')),
           attempts.map(attempt => h(WorkerChip, { key: attempt.id, task, attempt, t })),
           last?.check && h(Tag, { tone: last.check.exit === 0 ? 'success' : 'danger' }, t('task.check', { n: last.check.exit })),
-          task.landed && h('span', { className: 'wk-mono', title: task.landed }, h(IconBranchOutlineRegular, { size: 12 }), ' ', task.landed.slice(0, 7)),
+          task.landed && h('span', { className: 'wk-mono', title: task.landed }, h(IconBranchOutlineRegular, { size: 12 }), ' ', shortLanded(task.landed)),
           waits && h('span', null, waits),
           task.updated && h(kit.TimeAgo, { at: task.updated })),
         task.state === 'review' && h('div', { className: 'wk-taskHeld' },

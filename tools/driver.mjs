@@ -3,19 +3,29 @@ import { join } from 'node:path'
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
-export function driver(root) {
+export function driver(root, { core = true } = {}) {
   const command = join(root, 'command.json')
   const status = join(root, 'status.json')
   const source = `import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 export const name = 'work-driver'
-export const inject = ['workCore', 'agents']
+export const inject = ${JSON.stringify(core ? ['workCore', 'agents'] : ['agents'])}
 export function apply(ctx) {
   const file = ${JSON.stringify(command)}
   const status = ${JSON.stringify(status)}
   const run = {
     create: ({ dir }) => ctx.workCore.create({ dir }),
     say: ({ session, text }) => { ctx.agents.get(session).followup({ id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } }) },
+    async open({ dir, preset }) {
+      const { createSession, defaultModelOf, selectSessionModel, sessionModelOf } = await import('@soffits/dsh-plugin-sdk/channel')
+      const agent = await createSession(ctx, { cwd: dir, preset, warn: (message) => ctx.logger('work-driver').warn(message) })
+      const session = agent.session?.id ?? agent.id
+      const selection = (await sessionModelOf(ctx, session)) ?? defaultModelOf(ctx)
+      if (selection !== undefined) await selectSessionModel(ctx, agent, selection)
+      return { session }
+    },
+    heard: ({ session, person, text }) => ctx.workCore.engine.heard(session, { person, message: randomUUID(), text, at: Date.now() }),
+    dispatch: ({ session, piece }) => ctx.workCore.engine.dispatch(session, piece),
     answer: ({ ask, by, text }) => ctx.workCore.answer(ask, { by, text }),
     land: ({ task, by }) => ctx.workCore.land(task, { by }),
   }
