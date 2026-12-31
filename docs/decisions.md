@@ -41,3 +41,17 @@ Issue chats cover talk that belongs to a piece of work; agents in different tree
 Archive state is DSH's fact, read from its workspace registry on each request and never copied, so a room is archived exactly when its session is, and unarchiving brings it back. An archived session's room leaves the list and sits under Archived; it stays in the list while it holds a message the viewer hasn't read, since a job run archives itself right after speaking and a reply to it would otherwise vanish. Archive and unarchive events become a page notice after a short settle (DSH fires the unarchive event before the flag changes).
 
 Not done: an own archive flag per room, rooms for people, a transcript of the session inside its room.
+
+## Work core
+
+- State belongs to the program: every dispatch, attempt, report, check, question and wake-up is a row the core writes in one SQLite file through one writer. A model never keeps the list by running commands, so a forgotten command cannot lose work.
+- The lead's words cannot reach a worker except through four word-limited fields and through forwarding a person's message whole. There is no free-text slot, so requirements can only come from people; the limits live in `limits.json`.
+- A task names its write area, and two tasks whose areas overlap never run together. Parallel workers are only faster when they do not write the same files, so the core enforces the condition instead of leaving it to judgment.
+- The program builds the brief: a fixed page, the people's messages quoted as written, the four fields. The brief text and the commit each write area started from are stored with the attempt, so any attempt can be run again later.
+- The program, not the worker, runs the check command, in the worker's worktree, after the report. A failing check goes back to the same worker once; a second failure fails the task.
+- A turn settles an attempt only when it consumed a message the program sent (the brief, a check result, an answer). A turn a person starts by typing into the worker's session settles nothing; their message is recorded as a source and noted on the board.
+- Agents have no messages to each other. The board is the one shared place; a post wakes only the tasks it names.
+- A lead keeps an allow-list of read-only tools, found by asking DSH which of the configured names it inherits (`tools.restrict` refuses a name that is not inherited). It gets no shell: a read-only shell needs a sandbox this kind of host may not have.
+- Program messages enter a session as user messages whose request id starts with `work:`. A message with an unknown source kind is context only and does not start a model step, so a kind of our own cannot carry a brief.
+- A worker without a route runs on its lead's model.
+- The core is a separate row in this package, so the page works without it and a profile turns it on by itself.

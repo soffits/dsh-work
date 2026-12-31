@@ -97,6 +97,7 @@ export function openLedger(file, { now = () => Date.now() } = {}) {
     attempts: (taskId) => all('SELECT * FROM attempt WHERE task = ? ORDER BY id', taskId),
     evidence: (attemptId) => all('SELECT * FROM evidence WHERE attempt = ? ORDER BY id', attemptId),
     sources: (ids) => ids.map((id) => one('SELECT * FROM source WHERE id = ?', id)),
+    recentSources: (projectId, session, limit = 10) => all('SELECT * FROM source WHERE project = ? AND session = ? ORDER BY id DESC LIMIT ?', projectId, session, limit),
     events: (projectId, after = 0) => all('SELECT * FROM event WHERE project = ? AND seq > ? ORDER BY seq', projectId, after),
 
     addProject({ id, dir, lead, width = LIMITS.width }) {

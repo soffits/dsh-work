@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A work core as a second row, `@soffits/dsh-work/core`, off by default. A session adopted as a project's lead gets four tools (`work_dispatch`, `work_forward`, `work_post`, `work_board`) and loses every tool that writes files or starts or messages other agents. A dispatched task becomes a worker session in its own git worktree whose first message is a brief the program builds from the people's own messages and four word-limited fields. The program records every step in a ledger, runs the task's check command itself, sends a failed check back once, and tells the lead when the task settles. Workers ask people through `work_ask`; nobody else can answer. A `work-worker` preset comes with it, off until a profile enables it.
+
 ## 0.4.0
 
 - Every open board topic is a chat now, not only the one called `general`. Topics sit in the chat list with a "Discussions" filter, and a topic's notes (its question, state or decision) are pinned above the comments and can be folded. `?work=<topic number>` opens one.

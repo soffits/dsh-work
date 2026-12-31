@@ -79,7 +79,8 @@ export function createEngine({ ledger, host }) {
 
     async dispatch(session, fields) {
       const project = leadOf(session)
-      const task = ledger.dispatch({ ...fields, project: project.id })
+      const newest = ledger.recentSources(project.id, session, 1)[0]
+      const task = ledger.dispatch({ ...fields, sources: fields.sources ?? (newest === undefined ? [] : [newest.id]), project: project.id })
       const started = await pump(project.id)
       const attempt = started.find((row) => row.task === task.id)
       return attempt === undefined ? { task: task.id, state: 'queued', waiting: ledger.waitingOn(task.id) } : { task: task.id, state: 'running', session: attempt.session }
@@ -125,6 +126,7 @@ export function createEngine({ ledger, host }) {
         tasks: ledger.tasks(project).map((task) => ({ id: task.id, title: task.title, state: task.state, areas: task.areas })),
         posts: ledger.board(project, after).map((post) => ({ id: post.id, task: post.task, author: post.author, kind: post.kind, text: post.text, file: post.file })),
         questions: ledger.asks(project).map((ask) => ({ id: ask.id, task: ask.task, question: ask.question })),
+        sources: ledger.recentSources(project, session).map((row) => ({ id: row.id, person: row.person, text: clip(row.text, 200) })),
       }
     },
 

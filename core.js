@@ -1,0 +1,112 @@
+import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
+import z from '@deepseek-ai/schemastery'
+import { expandHome } from '@soffits/dsh-plugin-sdk/host'
+import { createDshHost, sessionIdOf, textOf } from './src/core/dsh-host.js'
+import { createEngine, isProgramRequest } from './src/core/engine.js'
+import { openLedger } from './src/core/ledger.js'
+import { leadTools, workerTools } from './src/core/tools.js'
+
+export const name = 'dsh-work-core'
+export const inject = ['agents', 'tools']
+
+export const Config = z.object({
+  stateDir: z.string().default('~/.dsh/work/core')
+    .description('Where the ledger, the kept answers and check outputs, and the workers\' worktrees live.'),
+  workerPreset: z.string().default('work-worker')
+    .description('The agent preset every worker session is opened with.'),
+  leadKeeps: z.array(z.string()).default(['read', 'read_image', 'glob', 'grep', 'skill', 'web_search', 'web_fetch', 'todo_write'])
+    .description('The tools a project\'s lead keeps from its preset, besides the four work tools. It gets none that write files or start other agents.'),
+  workerDenies: z.array(z.string()).default(['send_message'])
+    .description('The tools a worker loses from its preset: agents talk through the board, not to each other.'),
+  checkTimeoutSeconds: z.natural().min(1).default(600)
+    .description('How long a task\'s check command may run.'),
+})
+
+export function apply(ctx, config) {
+  const logger = ctx.logger('work-core')
+  const warn = (message) => logger.warn(message)
+  const expanded = expandHome(config.stateDir, homedir())
+  const stateDir = isAbsolute(expanded) ? expanded : resolve(expanded)
+  mkdirSync(stateDir, { recursive: true })
+  const ledger = openLedger(join(stateDir, 'ledger.db'))
+  const decorated = new WeakSet()
+  const turns = new Map()
+  const chains = new Map()
+  let engine
+
+  const roleOf = (session) => (ledger.projectOfLead(session) !== undefined ? 'lead' : ledger.attemptOfSession(session) !== undefined ? 'worker' : undefined)
+
+  function keeps(agent) {
+    return config.leadKeeps.filter((tool) => {
+      try {
+        agent.ctx.tools.restrict({ allow: [tool] })()
+        return true
+      } catch {
+        return false
+      }
+    })
+  }
+
+  function decorate(agent) {
+    if (decorated.has(agent)) return
+    const session = sessionIdOf(agent)
+    const role = roleOf(session)
+    if (role === undefined) return
+    decorated.add(agent)
+    for (const tool of role === 'lead' ? leadTools(engine, session) : workerTools(engine, session)) agent.ctx.effect(() => agent.ctx.tools.register(tool), `work: ${tool.name}`)
+    if (role === 'lead') agent.ctx.effect(() => agent.ctx.tools.restrict({ allow: keeps(agent) }), 'work: lead tools')
+    else if (config.workerDenies.length > 0) agent.ctx.effect(() => agent.ctx.tools.restrict({ deny: config.workerDenies }), 'work: worker tools')
+  }
+
+  const host = createDshHost({ ctx, config, stateDir, decorate, warn, notify: async ({ ask }) => { ctx.emit('work/ask', ask) } })
+  engine = createEngine({ ledger, host })
+
+  function serially(session, work) {
+    const next = (chains.get(session) ?? Promise.resolve()).then(work).catch((error) => { logger.warn(`work: ${session}: ${error?.stack ?? error}`) })
+    chains.set(session, next)
+    return next
+  }
+
+  ctx.on('agent/created', ({ agent }) => { decorate(agent) })
+  for (const agent of ctx.agents.list()) decorate(agent)
+
+  ctx.on('session/event', (session, event) => {
+    const id = session.id
+    if (event.type === 'turn/start') {
+      turns.set(id, { program: false, answer: '' })
+      return
+    }
+    const turn = turns.get(id)
+    if (turn === undefined) return
+    if (event.type === 'user/message') {
+      const source = event.data?.source
+      if (isProgramRequest(source?.rpcId)) turn.program = true
+      else if (source?.kind === 'user' && roleOf(id) !== undefined) {
+        engine.heard(id, { person: source.principal?.name ?? source.principal?.id ?? 'person', message: event.data.id, text: textOf(event.data.content), at: Date.now() })
+      }
+    } else if (event.type === 'assistant/message') {
+      const said = textOf(event.data?.content)
+      if (said !== '') turn.answer = said
+    } else if (event.type === 'turn/end') {
+      turns.delete(id)
+      if (roleOf(id) === 'worker') serially(id, () => engine.turnEnded(id, turn))
+    }
+  })
+
+  const core = {
+    ledger,
+    engine,
+    adopt({ session, dir, id = session, width }) {
+      const project = engine.adopt({ id, dir, lead: session, width })
+      const agent = ctx.agents.get(session)
+      if (agent !== undefined) decorate(agent)
+      return project
+    },
+  }
+  ctx.effect(() => ctx.provide('workCore', core), 'work: core service')
+  ctx.effect(() => () => ledger.close())
+  serially('recover', () => engine.recover())
+  logger.info(`work core: ledger in ${stateDir}`)
+}
