@@ -90,6 +90,8 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
     async open({ project, task, attempt }) {
       const selection = task.route ? parseRoute(task.route) : (await sessionModelOf(ctx, project.lead)) ?? defaultModelOf(ctx)
       if (task.route) await routed(selection.provider)
+      const refusal = await ctx.serial('work/route', { project: project.id, task: task.id, session: project.lead, route: selection === undefined ? null : `${selection.provider}/${selection.model}` })
+      if (typeof refusal === 'string' && refusal !== '') throw new Error(refusal)
       const agent = await compose({ cwd: attempt.dir, preset: config.workerPreset })
       const session = sessionIdOf(agent)
       const workspace = ctx.get('workspaceRegistry')?.list().find((entry) => entry.id === project.id)
