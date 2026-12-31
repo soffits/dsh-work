@@ -59,19 +59,27 @@ else console.log(JSON.stringify({ deliveries: [] }))
 `
 
 const TASKS = [
-  { key: 'Node 22', title: 'Bump the build to Node 22', task: 'Raise the build and its CI image to Node 22.', areas: ['package.json', '.ci'], done_when: 'The build runs on Node 22.', check: 'true', report: 'What you raised and what you ran.' },
-  { key: 'dark theme', title: 'Dark theme for the docs pages', task: 'Give the docs pages a dark theme that follows the system setting.', areas: ['docs/theme'], done_when: 'The docs follow the system theme.', check: 'true', report: 'Which pages you looked at in both themes.' },
+  { key: 'Node 22', title: 'Bump the build to Node 22', task: 'Raise the build and its CI image to Node 22.', areas: ['package.json', '.ci'], done_when: 'The build runs on Node 22.', check: 'test -f package.json', report: 'What you raised and what you ran.' },
+  { key: 'dark theme', title: 'Dark theme for the docs pages', task: 'Give the docs pages a dark theme that follows the system setting.', areas: ['docs/theme'], done_when: 'The docs follow the system theme.', check: 'test -f docs/theme/dark.css', report: 'Which pages you looked at in both themes.' },
   { key: 'inline', title: 'Inline the CSS at build time', task: 'Try inlining the critical CSS at build time.', areas: ['build'], done_when: 'Pages render without a separate CSS request.', check: 'false', report: 'Page sizes before and after.' },
   { key: 'sitemap', title: 'Rewrite the sitemap builder', task: 'Rebuild the sitemap from the new routes table.', areas: ['src/sitemap'], done_when: 'Every public route is in the sitemap once.', check: 'true', report: 'How many routes, and which you left out.' },
   { key: 'thumbnails', title: 'Move the image pipeline to sharp', task: 'Replace the old resizer with sharp for thumbnails.', areas: ['src/images'], done_when: 'Thumbnails come out of sharp.', check: 'true', report: 'Sizes and formats you produce.' },
+  { key: 'empty states', title: 'Empty states for the list pages', task: 'Give each list page a line for when it has nothing to show.', areas: ['docs/empty.md'], done_when: 'No list page is blank when empty.', check: 'true', report: 'Which pages you covered.' },
   { key: 'redirects', title: 'Redirects for the old blog paths', task: 'Add redirects from the old blog paths to the new ones.', areas: ['src/sitemap/redirects.json'], done_when: 'Every old blog path answers with a redirect.', check: 'true', report: 'How many paths you mapped.' },
 ]
 const BANK = { key: 'split rows', title: 'Import bank CSV with split rows', task: 'Read the bank export, split rows included.', areas: ['src/import'], done_when: 'A split row imports as its parts.', check: 'true', report: 'Which bank formats you tried.' }
 
 const once = (seen, steps) => steps.find(([name]) => !seen.called.includes(name))?.[1]
 const worker = {
-  'Node 22': (seen) => once(seen, [['work_report', { tool: ['work_report', { state: 'pass', changed: 'package.json, .ci/image', checked: 'the build on Node 22' }] }]]) ?? { text: 'Raised to Node 22.' },
-  'dark theme': (seen) => once(seen, [['work_report', { tool: ['work_report', { state: 'issues', changed: 'docs/theme/dark.css', checked: 'three pages in both themes', open: 'Code samples keep a light background.' }] }]]) ?? { text: 'Theme written, one thing open.' },
+  'Node 22': (seen) => once(seen, [
+    ['bash', { tool: ['bash', { command: 'mkdir -p .ci && echo node:22 > .ci/image && echo \'{"engines":{"node":">=22"}}\' > package.json', description: 'raise the engine' }] }],
+    ['work_report', { tool: ['work_report', { state: 'pass', changed: 'package.json, .ci/image', checked: 'the build on Node 22' }] }],
+  ]) ?? { text: 'Raised to Node 22.' },
+  'dark theme': (seen) => once(seen, [
+    ['bash', { tool: ['bash', { command: 'mkdir -p docs/theme && echo ":root{color-scheme:light dark}" > docs/theme/dark.css && echo "samples stay light" > NOTES.txt', description: 'write the theme' }] }],
+    ['work_report', { tool: ['work_report', { state: 'pass', changed: 'docs/theme/dark.css', checked: 'three pages in both themes' }] }],
+  ]) ?? { text: 'Theme written.' },
+  'empty states': (seen) => once(seen, [['work_report', { tool: ['work_report', { state: 'issues', changed: 'docs/empty.md', checked: 'the list pages', open: 'The search page has no empty state yet.' }] }]]) ?? { text: 'Two of three pages done.' },
   inline: (seen) => once(seen, [
     ['work_post', { tool: ['work_post', { kind: 'dead-end', text: 'Tried inlining the CSS at build time: pages got 40% larger, backed out.' }] }],
     ['work_report', { tool: ['work_report', { state: 'pass', changed: 'nothing kept', checked: 'page sizes' }] }],
@@ -97,7 +105,7 @@ function decide(seen) {
   if (seen.all.includes('new layout')) {
     if (given < TASKS.length) return { tool: ['work_dispatch', fields(TASKS[given])] }
     if (!seen.called.includes('work_post')) return { tool: ['work_post', { kind: 'note', text: 'The sitemap and the image pipeline touch different folders; both run now. The redirects wait for the sitemap.' }] }
-    return { text: 'Six pieces are out.' }
+    return { text: 'The pieces are out.' }
   }
   return { text: 'Nothing to do yet.' }
 }
