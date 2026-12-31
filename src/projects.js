@@ -55,6 +55,7 @@ export function taskRow(task, { described, open }) {
     route: task.route ?? null,
     landed: task.landed ?? null,
     held: task.held ?? null,
+    hold: task.hold ?? null,
     waiting: task.waiting ?? null,
     question: open.find(ask => ask.task === task.id)?.id ?? null,
     updated: iso(task.updated_at),
