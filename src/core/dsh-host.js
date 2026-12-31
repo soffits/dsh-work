@@ -4,7 +4,7 @@ import { createWriteStream } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { setPriority } from 'node:os'
 import { join } from 'node:path'
-import { createSession, defaultModelOf, resolveAgent, selectSessionModel, sessionModelOf } from '@soffits/dsh-plugin-sdk/channel'
+import { attachToWorkspace, createSession, defaultModelOf, listWorkspaces, resolveAgent, selectSessionModel, sessionModelOf, workspaceDirectory } from '@soffits/dsh-plugin-sdk/channel'
 
 const TIMED_OUT = 124
 const CHECK_PRIORITY = 10
@@ -51,6 +51,15 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
       await mkdir(join(stateDir, 'worktrees', safe(project.id)), { recursive: true })
       await git(project.dir, ['worktree', 'add', '-q', '-b', `work/${name}`, dir, 'HEAD'])
       return { dir, commits: { [project.dir]: head } }
+    },
+
+    async lead({ dir }) {
+      const agent = await createSession(ctx, { cwd: dir, preset: config.leadPreset, warn })
+      const session = sessionIdOf(agent)
+      await attachToWorkspace(ctx, session, dir, warn)
+      const registry = ctx.get('workspaceRegistry')
+      const workspace = listWorkspaces(ctx).find((entry) => workspaceDirectory(registry, entry) === dir)
+      return { session, id: workspace?.id ?? session }
     },
 
     async open({ project, task, attempt }) {

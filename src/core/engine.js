@@ -44,6 +44,20 @@ export function createEngine({ ledger, host }) {
     return started
   }
 
+  async function publish({ project, task, author, kind, text, names, from }) {
+    const post = ledger.post({ project, task, author, kind, text: capPost(text), names })
+    for (const name of names) {
+      if (name === 'lead') {
+        const lead = ledger.project(project).lead
+        if (lead !== from) await host.send(lead, { id: requestId('post', post.id), text: `On the board, from ${post.author}: ${post.text}` })
+        continue
+      }
+      const target = ledger.attempts(Number(name)).at(-1)
+      if (target?.state === 'running' && target.session !== from) await host.send(target.session, { id: requestId('post', post.id, target.id), text: `On the board, from ${post.author}: ${post.text}`, steer: true })
+    }
+    return { post: post.id }
+  }
+
   async function wake(project, post) {
     await host.send(project.lead, { id: requestId('post', post.id), text: post.text })
     ledger.note(project.id, 'wake', { post: post.id })
@@ -101,17 +115,32 @@ export function createEngine({ ledger, host }) {
       const project = projectOf(session)
       if (project === undefined) throw new Refused('this session is in no project')
       const attempt = ledger.attemptOfSession(session)
-      const post = ledger.post({ project, task: attempt?.task ?? null, author: attempt === undefined ? 'lead' : `task ${attempt.task}`, kind, text: capPost(text), names })
-      for (const name of names) {
-        if (name === 'lead') {
-          const lead = ledger.project(project).lead
-          if (lead !== session) await host.send(lead, { id: requestId('post', post.id), text: `On the board, from ${post.author}: ${post.text}` })
-          continue
-        }
-        const target = ledger.attempts(Number(name)).at(-1)
-        if (target?.state === 'running' && target.session !== session) await host.send(target.session, { id: requestId('post', post.id, target.id), text: `On the board, from ${post.author}: ${post.text}`, steer: true })
+      return publish({ project, task: attempt?.task ?? null, author: attempt === undefined ? 'lead' : `task ${attempt.task}`, kind, text, names, from: session })
+    },
+
+    async say(projectId, { by, text, names = [] }) {
+      if (ledger.project(projectId) === undefined) throw new Refused(`no project ${projectId}`)
+      return publish({ project: projectId, task: null, author: by, kind: 'note', text, names })
+    },
+
+    overview(projectId) {
+      const project = ledger.project(projectId)
+      if (project === undefined) return undefined
+      return {
+        project,
+        tasks: ledger.tasks(projectId).map((task) => ({ ...task, attempts: ledger.attempts(task.id).map(({ brief, ...attempt }) => attempt) })),
+        posts: ledger.board(projectId),
+        questions: ledger.asks(projectId),
+        sources: ledger.recentSources(projectId, project.lead),
       }
-      return { post: post.id }
+    },
+
+    summary() {
+      return ledger.projects().map((project) => {
+        const states = {}
+        for (const task of ledger.tasks(project.id)) states[task.state] = (states[task.state] ?? 0) + 1
+        return { ...project, states, questions: ledger.asks(project.id).length }
+      })
     },
 
     board(session, { after = 0, source } = {}) {

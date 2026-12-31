@@ -137,3 +137,29 @@ test('requests of the program are told apart from a person\'s by their id', () =
   assert.equal(isProgramRequest('telegram:1'), false)
   assert.equal(isProgramRequest(undefined), false)
 })
+
+test('a person posts on the board by name, and a page gets the whole project in one read', async () => {
+  const { engine, ledger, sent, piece } = world()
+  await engine.dispatch('lead-1', piece())
+  await engine.ask('worker-1', { question: 'Skip or fail?' })
+  const before = sent.length
+  await engine.say('p1', { by: 'ana', text: 'Keep the old column order.', names: [1] })
+  assert.deepEqual(sent.slice(before).map((message) => [message.session, message.text]), [['worker-1', 'On the board, from ana: Keep the old column order.']])
+  await assert.rejects(engine.say('nope', { by: 'ana', text: 'x' }), /no project nope/)
+  const view = engine.overview('p1')
+  assert.deepEqual([view.project.lead, view.tasks.length, view.tasks[0].attempts[0].session, 'brief' in view.tasks[0].attempts[0]], ['lead-1', 1, 'worker-1', false])
+  assert.deepEqual(view.questions.map((ask) => ask.question), ['Skip or fail?'])
+  assert.equal(view.posts.at(-1).author, 'ana')
+  assert.deepEqual(engine.summary().map((row) => [row.id, row.states, row.questions]), [['p1', { running: 1 }, 1]])
+  assert.equal(engine.overview('nope'), undefined)
+  assert.ok(ledger.events('p1').length > 0)
+})
+
+test('every recorded step is announced once it is written', () => {
+  const seen = []
+  const ledger = openLedger(':memory:', { onEvent: (project, kind) => seen.push(`${project} ${kind}`) })
+  ledger.addProject({ id: 'p1', dir: '/repo', lead: 'lead-1' })
+  assert.throws(() => ledger.post({ project: 'p1', author: 'x', kind: 'gossip', text: 'x' }))
+  ledger.post({ project: 'p1', author: 'ana', kind: 'note', text: 'hello' })
+  assert.deepEqual(seen, ['p1 project', 'p1 post'])
+})

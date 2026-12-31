@@ -50,7 +50,7 @@ function capped(field, text) {
   return text.trim()
 }
 
-export function openLedger(file, { now = () => Date.now() } = {}) {
+export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } = {}) {
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
   const hasMeta = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get() !== undefined
@@ -64,15 +64,22 @@ export function openLedger(file, { now = () => Date.now() } = {}) {
   const one = (sql, ...values) => decode(db.prepare(sql).get(...values))
   const all = (sql, ...values) => db.prepare(sql).all(...values).map(decode)
   const run = (sql, ...values) => db.prepare(sql).run(...values)
-  const record = (project, kind, refs) => { run('INSERT INTO event (at, project, kind, refs) VALUES (?, ?, ?, ?)', now(), project, kind, JSON.stringify(refs)) }
+  const told = []
+  const record = (project, kind, refs) => {
+    run('INSERT INTO event (at, project, kind, refs) VALUES (?, ?, ?, ?)', now(), project, kind, JSON.stringify(refs))
+    told.push([project, kind, refs])
+  }
+  const tell = () => { for (const event of told.splice(0)) onEvent(...event) }
   const atomic = (work) => {
     db.exec('BEGIN IMMEDIATE')
     try {
       const result = work()
       db.exec('COMMIT')
+      tell()
       return result
     } catch (error) {
       db.exec('ROLLBACK')
+      told.length = 0
       throw error
     }
   }
@@ -266,10 +273,12 @@ export function openLedger(file, { now = () => Date.now() } = {}) {
       })
     },
 
+    askRow: (id) => one('SELECT * FROM ask WHERE id = ?', id),
     asks: (projectId, state = 'open') => all('SELECT * FROM ask WHERE project = ? AND state = ? ORDER BY id', projectId, state),
 
     note(projectId, kind, refs) {
       record(projectId, kind, refs)
+      tell()
     },
   }
 }

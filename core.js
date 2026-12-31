@@ -14,6 +14,8 @@ export const inject = ['agents', 'tools']
 export const Config = z.object({
   stateDir: z.string().default('~/.dsh/work/core')
     .description('Where the ledger, the kept answers and check outputs, and the workers\' worktrees live.'),
+  leadPreset: z.string().default('work-lead')
+    .description('The agent preset a new project\'s lead session is opened with.'),
   workerPreset: z.string().default('work-worker')
     .description('The agent preset every worker session is opened with.'),
   leadKeeps: z.array(z.string()).default(['read', 'read_image', 'glob', 'grep', 'skill', 'web_search', 'web_fetch', 'todo_write'])
@@ -30,7 +32,8 @@ export function apply(ctx, config) {
   const expanded = expandHome(config.stateDir, homedir())
   const stateDir = isAbsolute(expanded) ? expanded : resolve(expanded)
   mkdirSync(stateDir, { recursive: true })
-  const ledger = openLedger(join(stateDir, 'ledger.db'))
+  const listeners = new Set()
+  const ledger = openLedger(join(stateDir, 'ledger.db'), { onEvent: (project, kind, refs) => { for (const listener of listeners) listener({ project, kind, refs }) } })
   const decorated = new WeakSet()
   const turns = new Map()
   const chains = new Map()
@@ -98,6 +101,18 @@ export function apply(ctx, config) {
   const core = {
     ledger,
     engine,
+    summary: () => engine.summary(),
+    overview: (id) => engine.overview(id),
+    answer: (ask, { by, text }) => engine.answer(ask, { by, text }),
+    say: (id, { by, text, names }) => engine.say(id, { by, text, names }),
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    async create({ dir }) {
+      const { session, id } = await host.lead({ dir })
+      return core.adopt({ session, dir, id })
+    },
     adopt({ session, dir, id = session, width }) {
       const project = engine.adopt({ id, dir, lead: session, width })
       const agent = ctx.agents.get(session)
