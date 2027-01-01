@@ -103,6 +103,7 @@
     "task.check": "contrôle {n}",
     "task.waitsTask": "attend t{n}",
     "task.waitsWidth": "attend, {n} en cours",
+    "task.waitsReply": "attend une réponse de {who} sur le tableau",
     "task.issues": "L’agent a signalé des problèmes.",
     "task.waitsReview": "Attend votre relecture.",
     "task.onBranch": "Terminé sur la branche {branch}, pas encore fusionné dans le dossier du projet.",

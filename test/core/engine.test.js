@@ -208,6 +208,37 @@ test('a post wakes the tasks it names and the dispatcher when a worker names its
   assert.equal((await engine.say('p:/repo', { by: 'ana', text: 'x'.repeat(3000) })).post, posts + 1)
 })
 
+test('a worker that ends its turn to wait for an answer on the board is not settled, and is woken by the answer or told when none comes', async () => {
+  const { engine, ledger, sent, piece } = world()
+  await engine.dispatch('chat-1', piece({ check: '' }))
+  await engine.dispatch('chat-1', piece({ title: 'Second', check: '' }))
+  await engine.dispatch('chat-1', piece({ title: 'Third', check: '' }))
+  await engine.post('worker-2', { text: 'What is the parser called?', names: [1] })
+  assert.deepEqual(await engine.turnEnded('worker-2', { answer: 'Waiting for task 1.', program: true }), { waiting: true })
+  assert.deepEqual([ledger.task(2).state, engine.overview('p:/repo').tasks[1].waiting], ['running', { reply: [1] }])
+  await engine.post('worker-1', { text: 'parse_cents(text).', names: [2] })
+  assert.deepEqual([sent.at(-1).session, sent.at(-1).id], ['worker-2', 'work:post:2:2'])
+  assert.equal(engine.overview('p:/repo').tasks[1].waiting, null)
+  assert.equal((await engine.turnEnded('worker-2', { answer: 'Stopped.', program: true })).settled.state, 'review')
+
+  await engine.post('worker-3', { text: 'Does the report need a header?', names: [1, 'parent'] })
+  assert.deepEqual(await engine.turnEnded('worker-3', { program: true }), { waiting: true })
+  sent.length = 0
+  await finish(engine, 'worker-1')
+  assert.deepEqual(sent.filter((message) => message.session === 'worker-3'), [])
+  assert.deepEqual(engine.overview('p:/repo').tasks[2].waiting, { reply: ['parent'] })
+  await engine.post('worker-3', { text: 'Anyone?', names: [1] })
+  assert.equal((await engine.turnEnded('worker-3', { program: true })).settled.state, 'review')
+
+  await engine.dispatch('chat-1', piece({ title: 'Fourth', check: '' }))
+  await engine.dispatch('chat-1', piece({ title: 'Fifth', check: '' }))
+  await engine.post('worker-4', { text: 'Which column?', names: [5] })
+  assert.deepEqual(await engine.turnEnded('worker-4', { program: true }), { waiting: true })
+  sent.length = 0
+  await finish(engine, 'worker-5')
+  assert.deepEqual(sent.filter((message) => message.session === 'worker-4').map((message) => [message.id, message.steer, message.text]), [['work:unanswered:8:5', true, 'Task 5 settled without answering your post on the board; its report is there (`work_board`). Go on with what you have.']])
+})
+
 test('a message of a person is forwarded whole, only from the session it was written in', async () => {
   const { engine, sent, piece } = world()
   await engine.dispatch('chat-1', piece())

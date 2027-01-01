@@ -754,7 +754,7 @@ button.wk-section{cursor:pointer;min-height:36px}
           setBusy(false)
         }
       }
-      const waits = task.waiting?.task ? t('task.waitsTask', { n: task.waiting.task }) : task.waiting?.width ? t('task.waitsWidth', { n: task.waiting.width }) : null
+      const waits = task.waiting?.task ? t('task.waitsTask', { n: task.waiting.task }) : task.waiting?.width ? t('task.waitsWidth', { n: task.waiting.width }) : task.waiting?.reply ? t('task.waitsReply', { who: task.waiting.reply.map(name => (name === 'parent' ? t('who.dispatcher') : `t${name}`)).join(', ') }) : null
       return h('li', { className: 'wk-task' },
         h('div', { className: 'wk-taskTop' },
           h('span', { className: 'wk-taskId' }, `t${task.id}`),

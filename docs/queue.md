@@ -11,3 +11,5 @@
 - A model bridge can offer tools of its own that never pass through DSH's tool list. Seen with a real model: a worker reached a bridge tool that opens a new top-level session and had the work done there, outside the ledger. The bridge has to leave such a tool out, per preset.
 - A worker whose model refuses the task (a turn that ends with no report, no tool call and no change) is settled like any other silent end; trying once more on another route waits until a refusal has been seen on each bridge and can be told from an ordinary stop.
 - The dispatch tools are given by preset when a session is made. A session made before its preset was listed gets them the next time the program sends it a message or DSH starts.
+- A worker that waits for a board answer from the session that gave it its task waits until that session answers; nothing times it out. The page shows what it waits for.
+- Whatever a worker leaves uncommitted is committed as it lies when its task settles, build caches included when the repository ignores none.

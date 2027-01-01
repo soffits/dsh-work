@@ -103,6 +103,7 @@
     "task.check": "检查 {n}",
     "task.waitsTask": "等 t{n}",
     "task.waitsWidth": "等位，已有 {n} 个在跑",
+    "task.waitsReply": "在等 {who} 在留言板上回话",
     "task.issues": "工人汇报了问题。",
     "task.waitsReview": "等你看。",
     "task.onBranch": "已完成，在分支 {branch} 上，还没并进项目文件夹。",

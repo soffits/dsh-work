@@ -103,6 +103,7 @@
     "task.check": "check {n}",
     "task.waitsTask": "waits for t{n}",
     "task.waitsWidth": "waits, {n} are running",
+    "task.waitsReply": "waits for an answer on the board from {who}",
     "task.issues": "The worker reported issues.",
     "task.waitsReview": "Waits for your review.",
     "task.onBranch": "Done on branch {branch}, not merged into the project folder.",

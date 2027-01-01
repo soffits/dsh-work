@@ -121,6 +121,25 @@ export function createEngine({ ledger, host }) {
     return { post: post.id }
   }
 
+  function awaited(attempt) {
+    const task = ledger.task(attempt.task)
+    const posts = ledger.board(task.project)
+    const asked = posts.findLast((post) => post.task === task.id && post.author === `task ${task.id}` && post.names.length > 0 && post.at >= attempt.started_at)
+    if (asked === undefined || posts.some((post) => post.id > asked.id && post.names.map(String).includes(String(task.id)))) return { asked, from: [] }
+    return { asked, from: asked.names.filter((name) => name === PARENT || ledger.attempts(Number(name)).at(-1)?.state === 'running') }
+  }
+
+  async function tellWaiters(settled) {
+    for (const other of ledger.live()) {
+      const task = ledger.task(other.task)
+      if (other.id === settled.id || task.project !== ledger.task(settled.task).project || other.report !== null) continue
+      const { asked, from } = awaited(other)
+      if (asked === undefined || from.length > 0 || !asked.names.map(String).includes(String(settled.task))) continue
+      if (ledger.board(task.project).some((post) => post.id > asked.id && post.names.map(String).includes(String(task.id)))) continue
+      await host.send(other.session, { id: requestId('unanswered', asked.id, settled.id), text: `Task ${settled.task} settled without answering your post on the board; its report is there (\`work_board\`). Go on with what you have.`, steer: true })
+    }
+  }
+
   async function wake(task, post) {
     await host.send(task.session, { id: requestId('post', post.id), text: post.text })
     ledger.note(task.project, 'wake', { post: post.id })
@@ -136,8 +155,16 @@ export function createEngine({ ledger, host }) {
     await host.release(attempt.session)
     if (task.state === 'done') await host.tidy({ project, attempt })
     await announce(ledger.attempt(attempt.id))
+    await tellWaiters(attempt)
     await pump(project.id)
     return task
+  }
+
+  function replyAwaited(task) {
+    const attempt = ledger.attempts(task.id).at(-1)
+    if (attempt?.state !== 'running' || attempt.report !== null) return null
+    const { from } = awaited(attempt)
+    return from.length === 0 ? null : { reply: from }
   }
 
   return {
@@ -217,7 +244,7 @@ export function createEngine({ ledger, host }) {
         sessions: [...new Set(tasks.map((task) => task.session))],
         tasks: tasks.map((task) => ({
           ...task,
-          waiting: ledger.waitingOn(task.id) ?? null,
+          waiting: ledger.waitingOn(task.id) ?? replyAwaited(task),
           attempts: ledger.attempts(task.id).map(({ brief, ...attempt }) => {
             const last = ledger.evidence(attempt.id).at(-1)
             return { ...attempt, branch: host.branch(attempt) ?? null, check: last === undefined ? null : { command: last.command, exit_code: last.exit_code, output_file: last.output_file } }
@@ -292,6 +319,7 @@ export function createEngine({ ledger, host }) {
       const task = ledger.task(attempt.task)
       const waiting = ledger.asks(task.project).some((ask) => ask.attempt === attempt.id)
       if (waiting && attempt.report === null) return { waiting: true }
+      if (attempt.report === null && awaited(attempt).from.length > 0) return { waiting: true }
       if (ledger.needsCheck(attempt.id)) {
         const result = await host.check({ dir: attempt.dir, command: task.check_command, name: `attempt-${attempt.id}-check-${attempt.checks + 1}.txt` })
         ledger.addEvidence(attempt.id, { command: task.check_command, exitCode: result.exitCode, outputFile: result.outputFile })
