@@ -1,6 +1,6 @@
 {
   "name": "@soffits/dsh-work",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "A work page for DeepSeek Harness: the issues of a work board as columns, and each issue and each session as a group chat of its comments and the DSH sessions in it, where people and agents talk and @mention each other.",
   "type": "module",
   "license": "MIT",
@@ -25,6 +25,7 @@
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
+    "./core": "./core.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
@@ -34,6 +35,7 @@
     "src",
     "client.js",
     "index.js",
+    "core.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -60,11 +62,11 @@
     }
   },
   "scripts": {
-    "check": "for f in index.js client.js src/*.js test/*.js; do node --check \"$f\" || exit 1; done",
-    "test": "node --test test/*.test.js"
+    "check": "for f in index.js core.js client.js src/*.js src/core/*.js test/*.js test/core/*.js tools/*.mjs; do node --check \"$f\" || exit 1; done",
+    "test": "node --test test/*.test.js test/core/*.test.js"
   },
   "engines": {
-    "node": ">=22",
+    "node": ">=22.13",
     "dsh": ">=0.2.2-rc.1 <0.5.0-0"
   },
   "dependencies": {
