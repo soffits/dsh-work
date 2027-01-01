@@ -24,7 +24,7 @@ export function apply(ctx) {
       if (selection !== undefined) await selectSessionModel(ctx, agent, selection)
       return { session }
     },
-    heard: ({ session, person, text }) => ctx.workCore.engine.heard(session, { person, message: randomUUID(), text, at: Date.now() }),
+    people: async ({ session }) => (await ctx.workCore.engine.board(session)).people,
     dispatch: ({ session, piece }) => ctx.workCore.engine.dispatch(session, piece),
     answer: ({ ask, by, text }) => ctx.workCore.answer(ask, { by, text }),
     land: ({ task, by }) => ctx.workCore.land(task, { by }),

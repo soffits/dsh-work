@@ -1,22 +1,23 @@
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
-import { normalizeArea, overlap } from './areas.js'
+import { normalizeArea } from './areas.js'
 import { countWords } from './words.js'
 
 export const LIMITS = JSON.parse(readFileSync(new URL('./limits.json', import.meta.url), 'utf8'))
 
-const VERSION = 1
+const VERSION = 2
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE project (id TEXT PRIMARY KEY, dir TEXT NOT NULL, lead TEXT NOT NULL UNIQUE, width INTEGER NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE source (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), person TEXT NOT NULL, session TEXT NOT NULL, message TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (session, message));
-CREATE TABLE task (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), title TEXT NOT NULL, task TEXT NOT NULL, areas TEXT NOT NULL, done_when TEXT NOT NULL, check_command TEXT NOT NULL, report_what TEXT NOT NULL, sources TEXT NOT NULL, route TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, landed TEXT, held TEXT, held_code TEXT, held_paths TEXT);
+CREATE TABLE project (id TEXT PRIMARY KEY, dir TEXT NOT NULL UNIQUE, width INTEGER NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE source (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT REFERENCES project(id), person TEXT NOT NULL, session TEXT NOT NULL, message TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (session, message));
+CREATE TABLE task (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), session TEXT NOT NULL, title TEXT NOT NULL, goal TEXT NOT NULL, task TEXT NOT NULL, areas TEXT NOT NULL, done_when TEXT NOT NULL, check_command TEXT NOT NULL, sources TEXT NOT NULL, continues INTEGER REFERENCES task(id), route TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, landed TEXT);
 CREATE TABLE attempt (id INTEGER PRIMARY KEY AUTOINCREMENT, task INTEGER NOT NULL REFERENCES task(id), route TEXT, session TEXT UNIQUE, dir TEXT NOT NULL, brief TEXT NOT NULL, commits TEXT NOT NULL, state TEXT NOT NULL, report TEXT, answer_clip TEXT, answer_file TEXT, checks INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, ended_at INTEGER, head TEXT);
 CREATE TABLE post (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), task INTEGER REFERENCES task(id), author TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, file TEXT, names TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE ask (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL REFERENCES project(id), task INTEGER NOT NULL REFERENCES task(id), attempt INTEGER NOT NULL REFERENCES attempt(id), kind TEXT NOT NULL, question TEXT NOT NULL, options TEXT NOT NULL, state TEXT NOT NULL, answer TEXT, answered_by TEXT, at INTEGER NOT NULL, answered_at INTEGER);
 CREATE TABLE evidence (id INTEGER PRIMARY KEY AUTOINCREMENT, attempt INTEGER NOT NULL REFERENCES attempt(id), command TEXT NOT NULL, exit_code INTEGER NOT NULL, output_file TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE event (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, project TEXT NOT NULL, kind TEXT NOT NULL, refs TEXT NOT NULL);
 CREATE INDEX task_by_project ON task(project, state);
+CREATE INDEX task_by_session ON task(session);
 CREATE INDEX attempt_by_task ON attempt(task);
 CREATE INDEX post_by_project ON post(project, id);
 CREATE INDEX ask_by_project ON ask(project, state);
@@ -27,7 +28,7 @@ export const TASK_STATES = ['queued', 'running', 'review', 'done', 'failed', 'bl
 export const REPORT_STATES = ['pass', 'issues', 'blocked']
 export const POST_KINDS = ['finding', 'dead-end', 'note', 'report', 'notice']
 const LIVE_ATTEMPTS = ['running']
-const JSON_COLUMNS = ['areas', 'sources', 'commits', 'names', 'options', 'refs', 'report', 'held_paths']
+const JSON_COLUMNS = ['areas', 'sources', 'commits', 'names', 'options', 'refs', 'report']
 
 export class Refused extends Error {
   constructor(message) {
@@ -97,26 +98,29 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
     project,
     task,
     attempt,
-    projectOfLead: (session) => one('SELECT * FROM project WHERE lead = ?', session),
+    projectByDir: (dir) => one('SELECT * FROM project WHERE dir = ?', dir),
     attemptOfSession: (session) => one('SELECT * FROM attempt WHERE session = ?', session),
     projects: () => all('SELECT * FROM project ORDER BY created_at'),
     tasks: (projectId) => all('SELECT * FROM task WHERE project = ? ORDER BY id', projectId),
+    tasksOfSession: (session) => all('SELECT * FROM task WHERE session = ? ORDER BY id', session),
     attempts: (taskId) => all('SELECT * FROM attempt WHERE task = ? ORDER BY id', taskId),
     evidence: (attemptId) => all('SELECT * FROM evidence WHERE attempt = ? ORDER BY id', attemptId),
     sources: (ids) => ids.map((id) => one('SELECT * FROM source WHERE id = ?', id)),
-    projectSources: (projectId) => all('SELECT * FROM source WHERE project = ? ORDER BY id', projectId),
-    recentSources: (projectId, session, limit = 10) => all('SELECT * FROM source WHERE project = ? AND session = ? ORDER BY id DESC LIMIT ?', projectId, session, limit),
+    projectSources(projectId) {
+      const named = new Set(all('SELECT sources FROM task WHERE project = ?', projectId).flatMap((row) => row.sources))
+      return all('SELECT * FROM source ORDER BY id').filter((row) => row.project === projectId || named.has(row.id))
+    },
     events: (projectId, after = 0) => all('SELECT * FROM event WHERE project = ? AND seq > ? ORDER BY seq', projectId, after),
 
-    addProject({ id, dir, lead, width = LIMITS.width }) {
+    addProject({ id, dir, width = LIMITS.width }) {
       return atomic(() => {
-        run('INSERT INTO project (id, dir, lead, width, created_at) VALUES (?, ?, ?, ?, ?)', id, dir, lead, width, now())
-        record(id, 'project', { lead })
+        run('INSERT INTO project (id, dir, width, created_at) VALUES (?, ?, ?, ?)', id, dir, width, now())
+        record(id, 'project', { dir })
         return project(id)
       })
     },
 
-    addSource({ project: projectId, person, session, message, text, at }) {
+    addSource({ project: projectId = null, person, session, message, text, at }) {
       return atomic(() => {
         const known = one('SELECT * FROM source WHERE session = ? AND message = ?', session, message)
         if (known !== undefined) return known
@@ -125,46 +129,37 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
       })
     },
 
-    dispatch({ project: projectId, title, task: text = '', areas, doneWhen, check = '', report, sources, route }) {
+    dispatch({ project: projectId, session, title, goal, task: text = '', areas = [''], doneWhen = '', check = '', sources = [], continues = null, route }) {
       return atomic(() => {
         if (project(projectId) === undefined) throw new Refused(`no project ${projectId}`)
-        if (!Array.isArray(sources) || sources.length === 0) throw new Refused('a task names at least one message of a person as its source')
+        if (typeof goal !== 'string' || goal.trim() === '') throw new Refused('a task opens with the goal it serves')
         for (const id of sources) {
           const source = one('SELECT project FROM source WHERE id = ?', id)
-          if (source?.project !== projectId) throw new Refused(`source ${id} is not a message of a person in this project`)
+          if (source === undefined || (source.project !== null && source.project !== projectId)) throw new Refused(`source ${id} is not a message of a person that this project can quote`)
         }
-        if (!Array.isArray(areas) || areas.length === 0) throw new Refused('a task names where it may write')
+        if (continues !== null && task(continues)?.project !== projectId) throw new Refused(`task ${continues} is not an earlier task of this project`)
+        if (!Array.isArray(areas) || areas.length === 0) throw new Refused('the scope is a list of paths; leave it out for the whole project')
         const normalized = [...new Set(areas.map(normalizeArea))].sort()
         if (check.includes('\n')) throw new Refused('the check is one command')
-        const fields = { title: capped('title', title), task: capped('task', text), doneWhen: capped('doneWhen', doneWhen), report: capped('report', report) }
         const at = now()
         const { lastInsertRowid } = run(
-          'INSERT INTO task (project, title, task, areas, done_when, check_command, report_what, sources, route, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          projectId, fields.title, fields.task, JSON.stringify(normalized), fields.doneWhen, check.trim(), fields.report, JSON.stringify(sources), route ?? null, 'queued', at, at,
+          'INSERT INTO task (project, session, title, goal, task, areas, done_when, check_command, sources, continues, route, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          projectId, session, capped('title', title), goal.trim(), text.trim(), JSON.stringify(normalized), doneWhen.trim(), check.trim(), JSON.stringify(sources), continues, route ?? null, 'queued', at, at,
         )
-        record(projectId, 'dispatch', { task: Number(lastInsertRowid), sources })
+        record(projectId, 'dispatch', { task: Number(lastInsertRowid), sources, session, ...(continues === null ? {} : { continues }) })
         return task(lastInsertRowid)
       })
     },
 
     startable(projectId) {
-      const { width } = project(projectId)
-      const busy = running(projectId)
-      const starting = []
-      for (const queued of all("SELECT * FROM task WHERE project = ? AND state = 'queued' ORDER BY id", projectId)) {
-        if (busy.length + starting.length >= width) break
-        if ([...busy, ...starting].some((other) => overlap(queued.areas, other.areas) !== undefined)) continue
-        starting.push(queued)
-      }
-      return starting
+      const room = project(projectId).width - running(projectId).length
+      return room <= 0 ? [] : all("SELECT * FROM task WHERE project = ? AND state = 'queued' ORDER BY id LIMIT ?", projectId, room)
     },
 
     waitingOn(taskId) {
       const row = requireTask(taskId)
       if (row.state !== 'queued') return undefined
       const busy = running(row.project)
-      const clash = busy.find((other) => overlap(row.areas, other.areas) !== undefined)
-      if (clash !== undefined) return { task: clash.id, areas: overlap(row.areas, clash.areas) }
       return busy.length >= project(row.project).width ? { width: busy.length } : undefined
     },
 
@@ -193,16 +188,15 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
     unbound: () => all("SELECT * FROM attempt WHERE state = 'running' AND session IS NULL ORDER BY id"),
     live: () => all("SELECT * FROM attempt WHERE state = 'running' AND session IS NOT NULL ORDER BY id"),
     roles: () => [
-      ...all('SELECT lead AS session, id AS project FROM project').map((row) => ({ ...row, role: 'lead' })),
       ...all('SELECT attempt.session AS session, task.project AS project, task.id AS task, task.state AS state, attempt.state AS attempt FROM attempt JOIN task ON task.id = attempt.task WHERE attempt.session IS NOT NULL ORDER BY attempt.id').map((row) => ({ ...row, role: 'worker' })),
     ],
 
-    report(attemptId, { state, changed = '', checked = '', notChecked = '', open = '' }) {
+    report(attemptId, { state, changed = '', checked = '', notChecked = '', open = '', setAside = '' }) {
       return atomic(() => {
         const row = requireAttempt(attemptId)
         if (!REPORT_STATES.includes(state)) throw new Refused(`a report is one of ${REPORT_STATES.join(', ')}`)
         if (!LIVE_ATTEMPTS.includes(row.state)) throw new Refused(`attempt ${attemptId} is ${row.state}`)
-        run('UPDATE attempt SET report = ? WHERE id = ?', JSON.stringify({ state, changed, checked, notChecked, open }), attemptId)
+        run('UPDATE attempt SET report = ? WHERE id = ?', JSON.stringify({ state, changed, checked, notChecked, open, setAside }), attemptId)
         record(requireTask(row.task).project, 'report', { task: row.task, attempt: row.id, state })
         return attempt(attemptId)
       })
@@ -231,7 +225,7 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
       return { state: row.report?.state === 'pass' ? 'done' : 'review' }
     },
 
-    settle(attemptId, { state, answerClip = '', answerFile = null, landed = null, held = null }) {
+    settle(attemptId, { state, answerClip = '', answerFile = null }) {
       return atomic(() => {
         const row = requireAttempt(attemptId)
         const parent = requireTask(row.task)
@@ -242,8 +236,7 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
           record(parent.project, 'moot', { ask: open.id, task: parent.id, attempt: row.id })
         }
         setTaskState(parent, state)
-        run('UPDATE task SET landed = ?, held = ?, held_code = ?, held_paths = ? WHERE id = ?', landed, held?.text ?? null, held?.code ?? null, held === null ? null : JSON.stringify(held.paths), parent.id)
-        record(parent.project, 'settle', { task: parent.id, attempt: row.id, state, ...(landed === null ? {} : { landed }) })
+        record(parent.project, 'settle', { task: parent.id, attempt: row.id, state })
         return task(parent.id)
       })
     },
@@ -251,21 +244,10 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
     accept(taskId, { by, landed = null }) {
       return atomic(() => {
         const row = requireTask(taskId)
-        if (row.state !== 'review') throw new Refused(`task ${taskId} is ${row.state}, not review`)
+        if (row.state !== 'review' && row.state !== 'done') throw new Refused(`task ${taskId} is ${row.state}, neither review nor done`)
         setTaskState(row, 'done')
-        run('UPDATE task SET landed = ?, held = NULL, held_code = NULL, held_paths = NULL WHERE id = ?', landed, taskId)
+        run('UPDATE task SET landed = ? WHERE id = ?', landed, taskId)
         record(row.project, 'accept', { task: row.id, by, ...(landed === null ? {} : { landed }) })
-        return task(taskId)
-      })
-    },
-
-    requeue(taskId) {
-      return atomic(() => {
-        const row = requireTask(taskId)
-        if (!['review', 'failed', 'blocked'].includes(row.state)) throw new Refused(`task ${taskId} is ${row.state}`)
-        setTaskState(row, 'queued')
-        run('UPDATE task SET held = NULL, held_code = NULL, held_paths = NULL WHERE id = ?', taskId)
-        record(row.project, 'requeue', { task: row.id })
         return task(taskId)
       })
     },
@@ -313,8 +295,4 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
       tell()
     },
   }
-}
-
-export function capPost(text) {
-  return capped('post', text)
 }

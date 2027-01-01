@@ -18,13 +18,17 @@ const say = (line) => console.log(`[look ${new Date().toISOString().slice(11, 19
 
 const DRIVER = `import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { defaultModelOf, resolveAgent, selectSessionModel, sessionModelOf } from '@soffits/dsh-plugin-sdk/channel'
+import { createSession, defaultModelOf, resolveAgent, selectSessionModel, sessionModelOf } from '@soffits/dsh-plugin-sdk/channel'
 export const name = 'look-driver'
 export const inject = ['workCore']
 export function apply(ctx) {
   const file = ${JSON.stringify(commands)}
   const run = async (command) => {
     if (command.op === 'create') return ctx.workCore.create({ dir: command.dir })
+    if (command.op === 'open') {
+      const made = await createSession(ctx, { cwd: command.dir, preset: command.preset, warn: (message) => ctx.logger('look-driver').warn(message) })
+      return { session: made.session?.id ?? made.id }
+    }
     if (command.op === 'tasks') return ctx.workCore.overview(command.project).tasks.map((task) => ({ title: task.title, state: task.state, session: task.attempts.at(-1)?.session ?? null }))
     const agent = await resolveAgent(ctx, command.session)
     const selection = (await sessionModelOf(ctx, command.session)) ?? defaultModelOf(ctx)
@@ -60,19 +64,19 @@ else console.log(JSON.stringify({ deliveries: [] }))
 `
 
 const TASKS = [
-  { key: 'Node 22', title: 'Bump the build to Node 22', task: 'Raise the build and its CI image to Node 22.', areas: ['package.json', '.ci'], done_when: 'The build runs on Node 22.', check: 'test -f package.json', report: 'What you raised and what you ran.' },
-  { key: 'dark theme', title: 'Dark theme for the docs pages', task: 'Give the docs pages a dark theme that follows the system setting.', areas: ['docs/theme'], done_when: 'The docs follow the system theme.', check: 'test -f docs/theme/dark.css', report: 'Which pages you looked at in both themes.' },
-  { key: 'inline', title: 'Inline the CSS at build time', task: 'Try inlining the critical CSS at build time.', areas: ['build'], done_when: 'Pages render without a separate CSS request.', check: 'false', report: 'Page sizes before and after.' },
-  { key: 'sitemap', title: 'Rewrite the sitemap builder', task: 'Rebuild the sitemap from the new routes table.', areas: ['src/sitemap'], done_when: 'Every public route is in the sitemap once.', check: 'true', report: 'How many routes, and which you left out.' },
-  { key: 'thumbnails', title: 'Move the image pipeline to sharp', task: 'Replace the old resizer with sharp for thumbnails.', areas: ['src/images'], done_when: 'Thumbnails come out of sharp.', check: 'true', report: 'Sizes and formats you produce.' },
-  { key: 'empty states', title: 'Empty states for the list pages', task: 'Give each list page a line for when it has nothing to show.', areas: ['docs/empty.md'], done_when: 'No list page is blank when empty.', check: 'true', report: 'Which pages you covered.' },
-  { key: 'redirects', title: 'Redirects for the old blog paths', task: 'Add redirects from the old blog paths to the new ones.', areas: ['src/sitemap/redirects.json'], done_when: 'Every old blog path answers with a redirect.', check: 'true', report: 'How many paths you mapped.' },
+  { key: 'Node 22', title: 'Bump the build to Node 22', goal: 'The build runs on Node 22.', task: 'Raise the build and its CI image to Node 22.', scope: ['package.json', '.ci'], done_when: 'The build runs on Node 22.', check: 'test -f package.json' },
+  { key: 'dark theme', title: 'Dark theme for the docs pages', goal: 'The docs follow the system theme.', task: 'Give the docs pages a dark theme that follows the system setting.', scope: ['docs/theme'], done_when: 'The docs follow the system theme.', check: 'test -f docs/theme/dark.css' },
+  { key: 'inline', title: 'Inline the CSS at build time', goal: 'Pages render without a separate CSS request.', task: 'Try inlining the critical CSS at build time.', scope: ['build'], done_when: 'Pages render without a separate CSS request.', check: 'false' },
+  { key: 'sitemap', title: 'Rewrite the sitemap builder', goal: 'Every public route is in the sitemap once.', task: 'Rebuild the sitemap from the new routes table.', scope: ['src/sitemap'], done_when: 'Every public route is in the sitemap once.', check: 'true' },
+  { key: 'thumbnails', title: 'Move the image pipeline to sharp', goal: 'Thumbnails come out of sharp.', task: 'Replace the old resizer with sharp for thumbnails.', scope: ['src/images'], done_when: 'Thumbnails come out of sharp.', check: 'true' },
+  { key: 'empty states', title: 'Empty states for the list pages', goal: 'No list page is blank when empty.', task: 'Give each list page a line for when it has nothing to show.', scope: ['docs/empty.md'], done_when: 'No list page is blank when empty.', check: 'true' },
+  { key: 'redirects', title: 'Redirects for the old blog paths', goal: 'Every old blog path answers with a redirect.', task: 'Add redirects from the old blog paths to the new ones.', scope: ['src/sitemap/redirects.json'], done_when: 'Every old blog path answers with a redirect.', check: 'true' },
 ]
 const SETUP = [
-  { key: 'preview', title: 'A preview for every branch', task: 'Give every branch a preview build.', areas: ['.ci/preview'], done_when: 'A pushed branch gets a preview.', check: 'test -f .ci/preview/build.sh', report: 'Where the preview is built.' },
-  { key: 'lint', title: 'Lint and format on commit', task: 'Add lint and format checks that run on commit.', areas: ['.lint'], done_when: 'A commit with a lint fault is refused.', check: 'test -f .lint/rules', report: 'Which rules are on.' },
+  { key: 'preview', title: 'A preview for every branch', goal: 'A pushed branch gets a preview.', task: 'Give every branch a preview build.', scope: ['.ci/preview'], done_when: 'A pushed branch gets a preview.', check: 'test -f .ci/preview/build.sh' },
+  { key: 'lint', title: 'Lint and format on commit', goal: 'A commit with a lint fault is refused.', task: 'Add lint and format checks that run on commit.', scope: ['.lint'], done_when: 'A commit with a lint fault is refused.', check: 'test -f .lint/rules' },
 ]
-const BANK = { key: 'split rows', title: 'Import bank CSV with split rows', task: 'Read the bank export, split rows included.', areas: ['src/import'], done_when: 'A split row imports as its parts.', check: 'true', report: 'Which bank formats you tried.' }
+const BANK = { key: 'split rows', title: 'Import bank CSV with split rows', goal: 'A split row imports as its parts.', task: 'Read the bank export, split rows included.', scope: ['src/import'], done_when: 'A split row imports as its parts.', check: 'true' }
 
 const once = (seen, steps) => steps.find(([name]) => !seen.called.includes(name))?.[1]
 const worker = {
@@ -106,21 +110,22 @@ const worker = {
   'split rows': (seen) => once(seen, [['work_ask', { tool: ['work_ask', { question: 'The check needs the network to fetch the rate table. Allow it for this task?', options: ['Allow', 'No'] }] }]]) ?? { text: 'Waiting for the answer.' },
 }
 
-const fields = ({ key: _key, ...task }) => task
+const DIRS = {}
+const fields = ({ key: _key, ...task }, project) => ({ project, ...task })
 
 function decide(seen) {
   const brief = seen.all.includes('## Their words')
-  const key = brief ? [...TASKS, ...SETUP, BANK].find((task) => seen.all.includes(`What: ${task.task}`))?.key : undefined
+  const key = brief ? [...TASKS, ...SETUP, BANK].find((task) => seen.all.includes(`: ${task.title}\n`))?.key : undefined
   if (seen.toolNames.length === 0) return { text: key ? [...TASKS, ...SETUP, BANK].find((task) => task.key === key).title : seen.all.includes('bank') ? 'Bank imports' : seen.all.includes('new site') ? 'Site on the new layout' : 'Notes' }
   if (key !== undefined) return worker[key](seen)
   const given = seen.called.filter((name) => name === 'work_dispatch').length
-  if (seen.all.includes('bank')) return given === 0 ? { tool: ['work_dispatch', fields(BANK)] } : { text: 'One piece is out.' }
+  if (seen.all.includes('bank')) return given === 0 ? { tool: ['work_dispatch', fields(BANK, DIRS.ledger)] } : { text: 'One piece is out.' }
   if (seen.all.includes('new layout')) {
-    if (given < SETUP.length + TASKS.length) return { tool: ['work_dispatch', fields(TASKS[given - SETUP.length])] }
-    if (!seen.called.includes('work_post')) return { tool: ['work_post', { kind: 'note', text: 'The sitemap and the image pipeline touch different folders; both run now. The redirects wait for the sitemap.' }] }
+    if (given < SETUP.length + TASKS.length) return { tool: ['work_dispatch', fields(TASKS[given - SETUP.length], DIRS.atlas)] }
+    if (!seen.called.includes('work_post')) return { tool: ['work_post', { project: DIRS.atlas, kind: 'note', text: 'The sitemap and the redirects both read the routes table; agree on the board who changes it.' }] }
     return { text: 'The pieces are out.' }
   }
-  if (seen.all.includes('new site')) return given < SETUP.length ? { tool: ['work_dispatch', fields(SETUP[given])] } : { text: 'The repo is set up.' }
+  if (seen.all.includes('new site')) return given < SETUP.length ? { tool: ['work_dispatch', fields(SETUP[given], DIRS.atlas)] } : { text: 'The repo is set up.' }
   return { text: 'Nothing to do yet.' }
 }
 
@@ -142,9 +147,8 @@ const rig = await startRig({
     '  disabled: false',
     '  config:',
     `    stateDir: ${state}`,
+    '    dispatcherPresets: [standard]',
     '- id: work-worker-preset',
-    '  disabled: false',
-    '- id: work-lead-preset',
     '  disabled: false',
     '- insert:',
     '    - id: look-driver',
@@ -176,9 +180,13 @@ function repo(name) {
 
 try {
   say(`web at ${rig.url}`)
-  const atlas = await command({ op: 'create', dir: repo('atlas-site') })
-  const ledger = await command({ op: 'create', dir: repo('ledger-tools') })
+  DIRS.atlas = repo('atlas-site')
+  DIRS.ledger = repo('ledger-tools')
+  const atlas = await command({ op: 'create', dir: DIRS.atlas })
+  const ledger = await command({ op: 'create', dir: DIRS.ledger })
   await command({ op: 'create', dir: repo('field-notes') })
+  const chat = await command({ op: 'open', dir: join(root, 'code'), preset: 'standard' })
+  const other = await command({ op: 'open', dir: join(root, 'code'), preset: 'standard' })
   const until = async (ready) => {
     for (let waited = 0; waited < 90_000; waited += 500) {
       const tasks = await command({ op: 'tasks', project: atlas.id })
@@ -187,11 +195,11 @@ try {
     }
     throw new Error('the seeded tasks did not get that far')
   }
-  await command({ op: 'prompt', session: atlas.lead, person: 'Mara', text: 'Set the repo up for the new site: a preview for every branch, lint on commit.' })
+  await command({ op: 'prompt', session: chat.session, person: 'Mara', text: 'Set the repo up for the new site: a preview for every branch, lint on commit.' })
   await until((tasks) => tasks.length === SETUP.length && tasks.every((task) => task.state === 'done'))
-  await command({ op: 'prompt', session: atlas.lead, person: 'Mara', text: 'Move the site to the new layout: sitemap, images, docs theme, Node 22. Keep the old URLs alive for a year.' })
-  await command({ op: 'prompt', session: ledger.lead, person: 'Mara', text: 'Import the bank exports, split rows included.' })
-  const tasks = await until((rows) => rows.length === SETUP.length + TASKS.length)
+  await command({ op: 'prompt', session: chat.session, person: 'Mara', text: 'Move the site to the new layout: sitemap, images, docs theme, Node 22. Keep the old URLs alive for a year.' })
+  await command({ op: 'prompt', session: other.session, person: 'Mara', text: 'Import the bank exports, split rows included.' })
+  const tasks = await until((rows) => rows.length === SETUP.length + TASKS.length && rows.some((task) => task.title === 'Move the image pipeline to sharp' && task.session !== null))
   await command({ op: 'prompt', session: tasks.find((task) => task.title === 'Move the image pipeline to sharp').session, person: 'Mara', text: 'Keep WebP as the output format.' })
   writeFileSync(join(root, 'look.json'), JSON.stringify({ url: rig.url, atlas: atlas.id, ledger: ledger.id, pid: process.pid }))
   say(`seeded; projects ${atlas.id} and ${ledger.id}; details in ${join(root, 'look.json')}; stop with SIGTERM`)

@@ -15,14 +15,15 @@ const SDK = dirname(dirname(fileURLToPath(import.meta.resolve('@soffits/dsh-plug
 const POLL_MS = 2000
 const QUIET_MS = 20_000
 const FINAL = ['done', 'review', 'failed', 'blocked']
-const ARMS = ['lead', 'solo', 'split']
+const ARMS = ['chat', 'solo', 'split']
+const PRESET = 'standard'
 const SCRIPTED = 'rig/m1'
 const { values } = parseArgs({
   options: {
     project: { type: 'string' },
     words: { type: 'string' },
     route: { type: 'string' },
-    arm: { type: 'string', default: 'lead' },
+    arm: { type: 'string', default: 'chat' },
     pieces: { type: 'string' },
     items: { type: 'string' },
     suites: { type: 'string' },
@@ -37,12 +38,13 @@ const { values } = parseArgs({
   },
 })
 const usage = `usage: trial.mjs --project <folder> --words <file with the person's message> (--route provider/model[@effort] | --script <module that exports decide(seen)>)
-  [--arm lead|solo|split] [--pieces pieces.json] [--items items.json] [--suites suites.json] [--answer <what every question is answered with>] [--person name]
+  [--arm chat|solo|split] [--pieces pieces.json] [--items items.json] [--suites suites.json] [--answer <what every question is answered with>] [--person name]
   [--plugin name=folder]... [--patch rows.yml] [--minutes 30] [--root folder] [--profile web|acp]
 
-  lead   the words go to a project's lead, which decides what to dispatch (the core as it is)
+  chat   the words go to one standard session that has the dispatch tools and decides what to give out (the core as it is)
   solo   the words go to one standard session in the project folder; no core
-  split  the pieces of --pieces are dispatched as they are, at once; the lead stays on the scripted model and decides nothing
+  split  the pieces of --pieces are dispatched as they are, at once; the session that dispatches stays on the scripted model and decides nothing
+  At the end every finished task is merged into the project folder the way a person does it on the page, before the items and suites run.
   --items  checks run in the project folder at the end, each { id, title, repo, check }; with { areas } they also bound what solo may write
   --suites whole test suites run in the project folder at the very end, each { name, command, known }: known lists the tests that failed before the run
   --script a dry run: every session runs on the scripted model that module drives; no --route needed`
@@ -105,9 +107,8 @@ const rig = await startRig({
     `  disabled: ${arm === 'solo'}`,
     '  config:',
     `    stateDir: ${state}`,
+    `    dispatcherPresets: [${PRESET}]`,
     '- id: work-worker-preset',
-    `  disabled: ${arm === 'solo'}`,
-    '- id: work-lead-preset',
     `  disabled: ${arm === 'solo'}`,
     '- id: work',
     '  disabled: true',
@@ -124,27 +125,21 @@ const answered = new Set()
 let seen = 0
 let outcome = 'deadline'
 let saidAt
+const merged = []
 try {
-  if (arm === 'solo') {
-    const { session } = await helper.order({ op: 'open', dir: project, preset: 'standard' })
-    roles.set(session, 'solo')
-    saidAt = Date.now()
-    await helper.order({ op: 'say', session, text: words })
-    say(`the words are with one standard session, ${session}`)
-  } else {
-    const made = await helper.order({ op: 'create', dir: project })
-    roles.set(made.lead, 'lead')
-    say(`project ${made.id}, lead ${made.lead}`)
-    saidAt = Date.now()
-    if (arm === 'lead') {
-      await helper.order({ op: 'say', session: made.lead, text: words })
-      say('the words are with the lead')
-    } else {
-      await helper.order({ op: 'heard', session: made.lead, person: values.person, text: words })
-      for (const { done_when: doneWhen, ...piece } of pieces) {
-        const result = await helper.order({ op: 'dispatch', session: made.lead, piece: { ...piece, doneWhen, ...(values.script ? {} : { route }) } })
-        say(`piece "${piece.title}": task ${result.task} ${result.state}`)
-      }
+  const { session } = await helper.order({ op: 'open', dir: project, preset: PRESET })
+  roles.set(session, arm === 'solo' ? 'solo' : 'dispatcher')
+  saidAt = Date.now()
+  await helper.order({ op: 'say', session, text: words })
+  say(`the words are with one standard session, ${session}${arm === 'solo' ? '' : ', which has the dispatch tools'}`)
+  if (arm === 'split') {
+    for (let waited = 0; (await helper.order({ op: 'people', session })).length === 0; waited += 500) {
+      if (waited > 60_000) throw new Error('the words never reached the session')
+      await sleep(500)
+    }
+    for (const { done_when: doneWhen, report: _report, ...piece } of pieces) {
+      const result = await helper.order({ op: 'dispatch', session, piece: { project, goal: doneWhen ?? piece.title, ...piece, ...(doneWhen === undefined ? {} : { doneWhen }), ...(values.script ? {} : { route }) } })
+      say(`piece "${piece.title}": task ${result.task} ${result.state}`)
     }
   }
   const deadline = started + Number(values.minutes) * 60_000
@@ -169,6 +164,16 @@ try {
       break
     }
   }
+  for (const task of read()?.tasks ?? []) {
+    if (task.state !== 'done' || task.landed !== null) continue
+    try {
+      const done = await helper.order({ op: 'land', task: task.id, by: values.person })
+      merged.push({ task: task.id, landed: done.landed ?? null })
+    } catch (error) {
+      merged.push({ task: task.id, refused: error.message.split('\n')[0] })
+    }
+    say(`merge of task ${task.id}: ${merged.at(-1).refused ?? merged.at(-1).landed ?? 'nothing to merge'}`)
+  }
 } catch (error) {
   outcome = `error: ${error.message}`
   console.error(error)
@@ -179,6 +184,7 @@ try {
   try {
     result = record({ arm, route: values.script ? `scripted (${values.script})` : route, outcome, started, saidAt, project, base, ledger, logs: rig.logs(), roles, items, areas: items.flatMap((item) => item.areas ?? []), asked: answered.size })
     result.setup = setupOf(REPO, [{ name: '@soffits/dsh-plugin-sdk', dir: SDK }, ...extraPlugins], extraPatch)
+    result.merged = merged
   } catch (error) {
     console.error(error)
     result = { arm, outcome: `${outcome}; the record failed: ${error.message}`, ledger }

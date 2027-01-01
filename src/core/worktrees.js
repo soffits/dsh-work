@@ -3,13 +3,13 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
-import { addedMatches } from './gate.js'
 
 const IDENTITY = ['-c', 'user.name=work', '-c', 'user.email=work@localhost']
 const NESTED_DEPTH = 3
 const safe = (name) => String(name).replace(/[^\w.-]/g, '_')
 const isRepo = (dir) => existsSync(join(dir, '.git'))
-const hold = (code, repo, text) => ({ code, paths: repo === '' ? [] : [repo], text: repo === '' ? text : `${text} (${repo})` })
+const refusal = (repo, text) => (repo === '' ? text : `${text} (${repo})`)
+const branchOf = (attempt) => `work/${attempt.dir.split(sep).at(-1)}`
 
 function git(dir, args) {
   return new Promise((resolve, reject) => {
@@ -61,12 +61,12 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
   async function merge(project, task, attempt) {
     const moves = []
     for (const [repo, start] of Object.entries(attempt.commits)) {
-      const head = await git(join(attempt.dir, repo), ['rev-parse', 'HEAD'])
-      if (head === start) continue
       const target = join(project.dir, repo)
-      if (await git(target, ['status', '--porcelain', '--untracked-files=no']) !== '') return { held: hold('dirty', repo, 'the project folder has changes that are not committed') }
+      const head = await git(target, ['rev-parse', branchOf(attempt)])
+      if (head === start) continue
+      if (await git(target, ['status', '--porcelain', '--untracked-files=no']) !== '') return { refused: refusal(repo, 'the project folder has changes that are not committed') }
       const clean = await git(target, ['merge-tree', '--write-tree', 'HEAD', head]).then(() => true, () => false)
-      if (!clean) return { held: hold('conflict', repo, 'it does not merge cleanly into the project') }
+      if (!clean) return { refused: refusal(repo, 'it does not merge cleanly into the project') }
       moves.push({ repo, target, head })
     }
     const landed = []
@@ -75,7 +75,7 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
         await git(target, [...(await signed(target)), 'merge', '-q', '--no-edit', '-m', `work: task ${task.id}, ${task.title}`, head])
       } catch {
         await git(target, ['merge', '--abort']).catch(() => {})
-        return { held: hold('conflict', repo, 'it does not merge cleanly into the project'), ...(landed.length === 0 ? {} : { partly: landed.join(', ') }) }
+        return { refused: refusal(repo, 'it does not merge cleanly into the project'), ...(landed.length === 0 ? {} : { partly: landed.join(', ') }) }
       }
       const now = await git(target, ['rev-parse', 'HEAD'])
       landed.push(repo === '' ? now : `${repo}@${now.slice(0, 12)}`)
@@ -84,7 +84,7 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
   }
 
   return {
-    async prepare({ project, task }) {
+    async prepare({ project, task, after }) {
       const repos = await reposOf(project.dir, task.areas)
       if (repos.length === 0) return { dir: project.dir, commits: {} }
       const name = `t${task.id}-${randomUUID().slice(0, 8)}`
@@ -94,8 +94,9 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
         const from = join(project.dir, repo)
         const to = join(dir, repo)
         await mkdir(dirname(to), { recursive: true })
+        const earlier = after === undefined || after.commits[repo] === undefined ? undefined : await git(from, ['rev-parse', '--verify', '-q', branchOf(after)]).catch(() => undefined)
         commits[repo] = await git(from, ['rev-parse', 'HEAD'])
-        await git(from, ['worktree', 'add', '-q', '-b', `work/${name}`, to, 'HEAD'])
+        await git(from, ['worktree', 'add', '-q', '-b', `work/${name}`, to, earlier ?? 'HEAD'])
       }
       return { dir, commits }
     },
@@ -118,19 +119,21 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
       return { head: heads.join(', '), changed }
     },
 
-    async scan({ attempt, patterns }) {
-      const hits = []
-      for (const [repo, start] of Object.entries(attempt.commits)) {
-        const diff = await git(join(attempt.dir, repo), ['diff', '-U0', '--no-color', start, 'HEAD'])
-        for (const path of addedMatches(diff, patterns)) hits.push(repo === '' ? path : `${repo}/${path}`)
-      }
-      return hits
-    },
-
     land({ project, task, attempt }) {
       const next = (landing.get(project.id) ?? Promise.resolve()).then(() => merge(project, task, attempt))
       landing.set(project.id, next.catch(() => {}))
       return next
+    },
+
+    branch: (attempt) => (Object.keys(attempt.commits).length === 0 ? undefined : branchOf(attempt)),
+
+    async tidy({ project, attempt }) {
+      for (const repo of Object.keys(attempt.commits)) {
+        const to = join(attempt.dir, repo)
+        await git(join(project.dir, repo), ['worktree', 'remove', '--force', to]).catch((error) => warn(`worktree ${to} not removed: ${error.message}`))
+      }
+      const inside = relative(base, attempt.dir)
+      if (inside !== '' && !inside.startsWith('..') && !isAbsolute(inside)) await rm(attempt.dir, { recursive: true, force: true })
     },
 
     async discard({ project, attempt }) {
@@ -139,8 +142,8 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
       for (const repo of repos) {
         const from = join(project.dir, repo)
         const to = join(attempt.dir, repo)
-        await git(from, ['worktree', 'remove', '--force', to]).catch((error) => warn(`worktree ${to} not removed: ${error.message}`))
-        await git(from, ['branch', '-q', '-D', `work/${attempt.dir.split(sep).at(-1)}`]).catch(() => {})
+        if (existsSync(to)) await git(from, ['worktree', 'remove', '--force', to]).catch((error) => warn(`worktree ${to} not removed: ${error.message}`))
+        await git(from, ['branch', '-q', '-D', branchOf(attempt)]).catch(() => {})
       }
       const inside = relative(base, attempt.dir)
       if (inside !== '' && !inside.startsWith('..') && !isAbsolute(inside)) await rm(attempt.dir, { recursive: true, force: true })

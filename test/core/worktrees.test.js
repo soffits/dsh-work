@@ -28,7 +28,7 @@ function world(t) {
   return { root, trees, task }
 }
 
-test('a project that is one repository gets one worktree, and a passed piece is merged and cleaned up', async (t) => {
+test('a project that is one repository gets one worktree, and a finished piece is merged from its branch after its folder is gone', async (t) => {
   const { root, trees, task } = world(t)
   const project = { id: 'p', dir: repo(join(root, 'one')) }
   const place = await trees.prepare({ project, task: task(['src']) })
@@ -39,11 +39,12 @@ test('a project that is one repository gets one worktree, and a passed piece is 
   const sealed = await trees.seal({ task: task(['src']), attempt })
   assert.deepEqual(sealed.changed, ['src/a.txt'])
   assert.match(sealed.head, /^[0-9a-f]{40}$/)
+  await trees.tidy({ project, attempt })
+  assert.ok(!existsSync(place.dir))
   const landed = await trees.land({ project, task: task(['src']), attempt })
   assert.equal(landed.landed, git(project.dir, 'rev-parse', 'HEAD'))
   assert.equal(readFileSync(join(project.dir, 'src/a.txt'), 'utf8'), 'a\n')
   await trees.discard({ project, attempt })
-  assert.ok(!existsSync(place.dir))
   assert.equal(git(project.dir, 'branch', '--list', 'work/*'), '')
 })
 
@@ -103,9 +104,9 @@ test('nothing is merged when one repository would conflict or the project has un
   writeFileSync(join(place.dir, 'beta/b.txt'), 'mine\n')
   await trees.seal({ task: piece, attempt })
   writeFileSync(join(dir, 'beta/b.txt'), 'theirs\n')
-  assert.deepEqual(await trees.land({ project, task: piece, attempt }), { held: { code: 'dirty', paths: ['beta'], text: 'the project folder has changes that are not committed (beta)' } })
+  assert.deepEqual(await trees.land({ project, task: piece, attempt }), { refused: 'the project folder has changes that are not committed (beta)' })
   git(join(dir, 'beta'), 'commit', '-q', '-am', 'theirs')
-  assert.deepEqual(await trees.land({ project, task: piece, attempt }), { held: { code: 'conflict', paths: ['beta'], text: 'it does not merge cleanly into the project (beta)' } })
+  assert.deepEqual(await trees.land({ project, task: piece, attempt }), { refused: 'it does not merge cleanly into the project (beta)' })
   assert.equal(readFileSync(join(dir, 'alpha/a.txt'), 'utf8'), 'one\n')
   assert.equal(git(join(dir, 'beta'), 'status', '--porcelain'), '')
 })
@@ -119,17 +120,27 @@ test('a piece that changed nothing lands nothing and is not held', async (t) => 
   assert.deepEqual(await trees.land({ project, task: task(['']), attempt }), {})
 })
 
-test('the scan of a piece reads what it added in every repository it touched', async (t) => {
+test('a finished piece gives up its folder and keeps its branch, and a fix round starts from that branch', async (t) => {
   const { root, trees, task } = world(t)
   const dir = join(root, 'many')
-  repo(join(dir, 'alpha'), { 'a.txt': 'acme-internal is old news\n' })
+  repo(join(dir, 'alpha'))
   repo(join(dir, 'beta'))
   const project = { id: 'p', dir }
-  const piece = task(['alpha', 'beta'])
-  const place = await trees.prepare({ project, task: piece })
-  const attempt = { dir: place.dir, commits: place.commits }
-  writeFileSync(join(place.dir, 'alpha/a.txt'), 'acme-internal is old news\nplain\n')
-  writeFileSync(join(place.dir, 'beta/b.txt'), 'call acme-internal\n')
-  await trees.seal({ task: piece, attempt })
-  assert.deepEqual(await trees.scan({ attempt, patterns: [/acme-internal/u] }), ['beta/b.txt'])
+  const first = task(['alpha'])
+  const place = await trees.prepare({ project, task: first })
+  const attempt = { id: 1, dir: place.dir, commits: place.commits }
+  writeFileSync(join(place.dir, 'alpha/new.txt'), 'first round\n')
+  await trees.seal({ task: first, attempt })
+  const branch = trees.branch(attempt)
+  assert.match(branch, /^work\/t1-[0-9a-f]{8}$/)
+  assert.equal(trees.branch({ dir, commits: {} }), undefined)
+  await trees.tidy({ project, attempt })
+  assert.ok(!existsSync(place.dir))
+  assert.equal(git(join(dir, 'alpha'), 'branch', '--list', 'work/*').replace('*', '').trim(), branch)
+
+  const second = task(['alpha', 'beta'], 2)
+  const again = await trees.prepare({ project, task: second, after: attempt })
+  assert.equal(readFileSync(join(again.dir, 'alpha/new.txt'), 'utf8'), 'first round\n')
+  assert.ok(!existsSync(join(again.dir, 'beta/new.txt')))
+  assert.equal(git(join(again.dir, 'beta'), 'rev-parse', 'HEAD'), git(join(dir, 'beta'), 'rev-parse', 'HEAD'))
 })

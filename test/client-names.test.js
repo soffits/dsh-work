@@ -52,14 +52,3 @@ test('every step of a replay and every report state is worded in every language'
   const [, edges] = client.match(/const STEP_EDGE = \{([^}]*)\}/)
   assert.deepEqual(edges.split(',').map(pair => pair.split(':')[0].trim()).sort(), [...STEP_KINDS].sort())
 })
-
-test('every reason the core holds a task for is worded in every language', async () => {
-  const sources = await Promise.all(['engine.js', 'worktrees.js'].map(name => readFile(new URL(`../src/core/${name}`, import.meta.url), 'utf8')))
-  const written = [...new Set(sources.flatMap(text => [...text.matchAll(/(?:\bcode: |\bhold\()'([a-z]+)'/g)].map(match => match[1])))].sort()
-  const [, known] = client.match(/const HOLD_CODES = \[([^\]]*)\]/)
-  assert.deepEqual(known.split(',').map(name => name.trim().replace(/'/g, '')).sort(), written)
-  for (const tag of ['en', 'fr', 'zh']) {
-    const words = JSON.parse(await readFile(new URL(`../locale/${tag}.json`, import.meta.url), 'utf8')).ui
-    assert.deepEqual(written.filter(code => !(`task.held.${code}` in words)), [], tag)
-  }
-})

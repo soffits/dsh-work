@@ -1,7 +1,7 @@
 const TEXT = 300
 const STEPS = 500
-export const STEP_KINDS = ['dispatch', 'begin', 'report', 'check', 'settle', 'post', 'ask', 'answer', 'accept', 'requeue', 'deliver']
-const TASK_STATE = { dispatch: () => 'queued', begin: () => 'running', settle: refs => refs.state, accept: () => 'done', requeue: () => 'queued' }
+export const STEP_KINDS = ['dispatch', 'begin', 'report', 'check', 'settle', 'post', 'ask', 'answer', 'accept', 'deliver']
+const TASK_STATE = { dispatch: () => 'queued', begin: () => 'running', settle: refs => refs.state, accept: () => 'done' }
 
 const clip = text => (text.length > TEXT ? `${text.slice(0, TEXT - 1)}…` : text)
 
@@ -27,15 +27,13 @@ function blockersFirst(ids, waits) {
 }
 
 export function graphOf(overview, events) {
-  const lead = overview.project.lead
   const workers = new Map(overview.tasks.flatMap(task => task.attempts.filter(attempt => attempt.session).map(attempt => [attempt.session, { task: task.id, attempt: attempt.id }])))
   const named = new Set(overview.tasks.flatMap(task => task.sources))
-  const newest = overview.sources.filter(source => source.session === lead).at(-1)
-  const heads = overview.sources.filter(source => source.session === lead && (named.has(source.id) || source === newest))
+  const heads = overview.sources.filter(source => named.has(source.id) && !workers.has(source.session))
   const direct = overview.sources.filter(source => workers.has(source.session))
   const said = [
-    ...heads.map(source => ({ id: source.id, person: source.person, text: clip(source.text), at: source.at, to: 'lead' })),
-    ...direct.map(source => ({ id: source.id, person: source.person, text: clip(source.text), at: source.at, to: workers.get(source.session) })),
+    ...heads.map(source => ({ id: source.id, person: source.person, text: clip(source.text), at: source.at, session: source.session, to: 'dispatcher' })),
+    ...direct.map(source => ({ id: source.id, person: source.person, text: clip(source.text), at: source.at, session: source.session, to: workers.get(source.session) })),
   ].sort((a, b) => a.id - b.id)
 
   const waits = new Map(overview.tasks.filter(task => task.waiting?.task !== undefined).map(task => [task.id, task.waiting.task]))
@@ -76,7 +74,6 @@ export function graphOf(overview, events) {
     said,
     groups: rows.map(([source, tasks], index) => ({ source, tasks: blockersFirst(tasks, waits), folded: index < last && tasks.length > 1 && tasks.every(id => done.has(id)) })),
     more,
-    overlaps: overview.overlaps,
     lives,
     steps,
   }

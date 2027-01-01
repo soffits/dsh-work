@@ -157,12 +157,16 @@ export function record({ arm, route, outcome, started, saidAt, project, base, le
       title: task.title,
       state: task.state,
       areas,
-      held: task.held ?? null,
+      session: task.session,
+      sources: JSON.parse(task.sources),
+      continues: task.continues ?? null,
+      written: { goal: task.goal, task: task.task, doneWhen: task.done_when, check: task.check_command },
       landed: task.landed ?? null,
       attempts: mine.length,
       seconds: last === undefined ? null : seconds((last.ended_at ?? Date.now()) - last.started_at),
       checks: (ledger.evidence ?? []).filter((row) => mine.some((attempt) => attempt.id === row.attempt)).map((row) => ({ command: row.command, exit: row.exit_code })),
       report: last?.report ? JSON.parse(last.report).state : null,
+      setAside: last?.report ? JSON.parse(last.report).setAside || null : null,
       ...(last === undefined ? { changed: [], outside: [] } : touched(project, { areas }, last)),
     }
   })

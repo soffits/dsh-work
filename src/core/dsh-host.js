@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { setPriority } from 'node:os'
-import { join } from 'node:path'
-import { attachToWorkspace, createSession, defaultModelOf, listWorkspaces, resolveAgent, selectSessionModel, sessionModelOf, workspaceDirectory } from '@soffits/dsh-plugin-sdk/channel'
+import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { homedir, setPriority } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
+import { attachToWorkspace, createSession, defaultModelOf, resolveAgent, selectSessionModel, sessionModelOf, workspaceDirectory } from '@soffits/dsh-plugin-sdk/channel'
+import { expandHome } from '@soffits/dsh-plugin-sdk/host'
 
-import { compilePatterns } from './gate.js'
+import { isProgramRequest } from './engine.js'
+import { Refused } from './ledger.js'
 import { createWorktrees } from './worktrees.js'
 
 const TIMED_OUT = 124
@@ -26,6 +28,9 @@ export function textOf(content) {
   if (typeof content === 'string') return content
   return (content ?? []).filter((part) => part?.type === 'text').map((part) => part.text).join('\n')
 }
+
+export const personOf = (source) => source?.principal?.name ?? source?.principal?.id ?? 'person'
+const fromPerson = (message) => message?.source?.kind === 'user' && !isProgramRequest(message.source.rpcId)
 
 export function sessionIdOf(agent) {
   return agent.session?.id ?? agent.id
@@ -68,34 +73,37 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
     land: worktrees.land,
     discard: worktrees.discard,
 
-    async scan({ attempt }) {
-      if (config.privatePatterns === '') return []
-      return worktrees.scan({ attempt, patterns: compilePatterns(await readFile(config.privatePatterns, 'utf8')) })
-    },
+    tidy: worktrees.tidy,
+    branch: worktrees.branch,
 
-    async lead({ dir }) {
-      const agent = await compose({ cwd: dir, preset: config.leadPreset })
-      const standard = agent.model.current() === undefined ? defaultModelOf(ctx) : undefined
-      if (standard !== undefined) await selectSessionModel(ctx, agent, standard)
-      return sessionIdOf(agent)
-    },
-
-    async place({ session, dir }) {
-      await attachToWorkspace(ctx, session, dir, warn)
+    async locate(dir) {
+      const expanded = expandHome(dir.trim(), homedir())
+      const path = isAbsolute(expanded) ? resolve(expanded) : undefined
+      const folder = path === undefined ? undefined : await stat(path).catch(() => undefined)
+      if (folder?.isDirectory() !== true) throw new Refused(`a project is the absolute path of a folder that exists, not ${dir}`)
       const registry = ctx.get('workspaceRegistry')
-      if (typeof registry?.pinSession === 'function') await registry.pinSession(session).catch((error) => warn(`lead ${session} not pinned: ${error?.message ?? error}`))
-      return listWorkspaces(ctx).find((entry) => workspaceDirectory(registry, entry) === dir)?.id ?? session
+      if (registry === undefined) return { id: path, dir: path }
+      const known = registry.list().find((entry) => workspaceDirectory(registry, entry) === path) ?? await registry.create(path)
+      return { id: known.id, dir: path }
+    },
+
+    async recent(session, limit) {
+      const agent = await resolveAgent(ctx, session)
+      const events = typeof agent.session?.snapshotEvents === 'function' ? agent.session.snapshotEvents() : []
+      return events
+        .filter((event) => event?.type === 'user/message' && fromPerson(event.data) && textOf(event.data.content).trim() !== '')
+        .slice(-limit)
+        .map((event) => ({ message: event.data.id, person: personOf(event.data.source), text: textOf(event.data.content), at: event.time ?? Date.now() }))
     },
 
     async open({ project, task, attempt }) {
-      const selection = task.route ? parseRoute(task.route) : (await sessionModelOf(ctx, project.lead)) ?? defaultModelOf(ctx)
+      const selection = task.route ? parseRoute(task.route) : (await sessionModelOf(ctx, task.session)) ?? defaultModelOf(ctx)
       if (task.route) await routed(selection.provider)
-      const refusal = await ctx.serial('work/route', { project: project.id, task: task.id, session: project.lead, route: selection === undefined ? null : `${selection.provider}/${selection.model}` })
+      const refusal = await ctx.serial('work/route', { project: project.id, task: task.id, session: task.session, route: selection === undefined ? null : `${selection.provider}/${selection.model}` })
       if (typeof refusal === 'string' && refusal !== '') throw new Error(refusal)
       const agent = await compose({ cwd: attempt.dir, preset: config.workerPreset })
       const session = sessionIdOf(agent)
-      const workspace = ctx.get('workspaceRegistry')?.list().find((entry) => entry.id === project.id)
-      if (workspace !== undefined) await workspace.attachSession(session)
+      await attachToWorkspace(ctx, session, project.dir, warn)
       if (selection !== undefined) await selectSessionModel(ctx, agent, selection)
       return session
     },
