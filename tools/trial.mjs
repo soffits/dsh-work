@@ -21,6 +21,7 @@ const SCRIPTED = 'rig/m1'
 const { values } = parseArgs({
   options: {
     project: { type: 'string' },
+    desk: { type: 'string' },
     words: { type: 'string' },
     route: { type: 'string' },
     arm: { type: 'string', default: 'chat' },
@@ -39,7 +40,7 @@ const { values } = parseArgs({
 })
 const usage = `usage: trial.mjs --project <folder> --words <file with the person's message> (--route provider/model[@effort] | --script <module that exports decide(seen)>)
   [--arm chat|solo|split] [--pieces pieces.json] [--items items.json] [--suites suites.json] [--answer <what every question is answered with>] [--person name]
-  [--plugin name=folder]... [--patch rows.yml] [--minutes 30] [--root folder] [--profile web|acp]
+  [--plugin name=folder]... [--patch rows.yml] [--minutes 30] [--root folder] [--profile web|acp] [--desk folder]
 
   chat   the words go to one standard session that has the dispatch tools and decides what to give out (the core as it is)
   solo   the words go to one standard session in the project folder; no core
@@ -47,6 +48,7 @@ const usage = `usage: trial.mjs --project <folder> --words <file with the person
   At the end every finished task is merged into the project folder the way a person does it on the page, before the items and suites run.
   --items  checks run in the project folder at the end, each { id, title, repo, check }; with { areas } they also bound what solo may write
   --suites whole test suites run in the project folder at the very end, each { name, command, known }: known lists the tests that failed before the run
+  --desk   the folder the session that gets the words is opened in, when it is not the project folder (chat and split); its instruction files are that session's alone
   --script a dry run: every session runs on the scripted model that module drives; no --route needed`
 if (!values.project || !values.words || (!values.route && !values.script) || !ARMS.includes(values.arm) || (values.arm === 'split' && !values.pieces)) {
   console.error(usage)
@@ -58,6 +60,7 @@ const root = values.root ? resolve(values.root) : mkdtempSync(join(tmpdir(), 'ds
 mkdirSync(root, { recursive: true })
 const state = join(root, 'state')
 const project = resolve(values.project)
+const desk = values.desk && values.arm !== 'solo' ? resolve(values.desk) : project
 const words = readFileSync(values.words, 'utf8').trim()
 const route = values.route ?? SCRIPTED
 const [path, effort] = route.split('@')
@@ -127,7 +130,7 @@ let outcome = 'deadline'
 let saidAt
 const merged = []
 try {
-  const { session } = await helper.order({ op: 'open', dir: project, preset: PRESET })
+  const { session } = await helper.order({ op: 'open', dir: desk, preset: PRESET })
   roles.set(session, arm === 'solo' ? 'solo' : 'dispatcher')
   saidAt = Date.now()
   await helper.order({ op: 'say', session, text: words })
