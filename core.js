@@ -4,7 +4,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { expandHome } from '@soffits/dsh-plugin-sdk/host'
 import { createDshHost, personOf, sessionIdOf, textOf } from './src/core/dsh-host.js'
-import { createEngine, isProgramRequest } from './src/core/engine.js'
+import { createEngine, isPerson, isProgramRequest } from './src/core/engine.js'
 import { openLedger } from './src/core/ledger.js'
 import { dispatcherTools, workerTools } from './src/core/tools.js'
 
@@ -69,7 +69,7 @@ export function apply(ctx, config) {
 
   function hear(id, message) {
     const source = message?.source
-    if (source?.kind !== 'user' || isProgramRequest(source.rpcId) || !isWorker(id)) return
+    if (!isPerson(source) || !isWorker(id)) return
     engine.heard(id, { person: personOf(source), message: message.id, text: textOf(message.content), at: Date.now() })
   }
 

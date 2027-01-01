@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { NOBODY_ASKED } from '../../src/core/brief.js'
-import { createEngine, isProgramRequest, requestId } from '../../src/core/engine.js'
+import { createEngine, isPerson, isProgramRequest, PROGRAM_SENDER, requestId } from '../../src/core/engine.js'
 import { Refused, openLedger } from '../../src/core/ledger.js'
 
 function world({ checks = [], lands = [], opens = [], places = [], seals = [], slow = 0, width } = {}) {
@@ -427,4 +427,14 @@ test('the program\'s own messages are told apart from a person\'s', () => {
   assert.ok(isProgramRequest('work:post:1'))
   assert.ok(!isProgramRequest('web-17'))
   assert.ok(!isProgramRequest(undefined))
+})
+
+test('a person is whoever typed: not the program, another session, a scheduled job or an outside caller', () => {
+  assert.ok(isPerson({ kind: 'user', rpcId: 'web-17' }))
+  assert.ok(isPerson({ kind: 'user', rpcId: 'web-17', principal: { kind: 'oidc-user', channel: 'web', id: 'u1', name: 'ana' } }))
+  assert.ok(!isPerson({ kind: 'user', rpcId: 'work:brief:3', principal: PROGRAM_SENDER }))
+  assert.ok(!isPerson({ kind: 'user', rpcId: 'x', principal: PROGRAM_SENDER }))
+  for (const kind of ['dsh-session', 'cron-job', 'external']) assert.ok(!isPerson({ kind: 'user', rpcId: 'x', principal: { kind, id: 's1' } }), kind)
+  assert.ok(!isPerson({ kind: 'agent-message' }))
+  assert.ok(!isPerson(undefined))
 })
