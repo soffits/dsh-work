@@ -16,3 +16,4 @@
 - A turn in progress when the core's row reloads is forgotten (turns are kept in memory), so that turn's end settles nothing; the task stays open until a post names it.
 - A multi-repository merge checks tracked files only; an untracked file in the way stops it half way, and the answer says which repositories are in.
 - A dispatcher's post on the page links to the project's last-listed conversation, not always the one that wrote it.
+- A person's message to a worker is recorded when it enters the inbox, before DSH has attached who sent it, so such a source can carry the name `person`.

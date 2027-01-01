@@ -6,7 +6,7 @@ import { attachToWorkspace, createSession, defaultModelOf, resolveAgent, selectS
 import { expandHome } from '@soffits/dsh-plugin-sdk/host'
 
 import { runCheck } from './check.js'
-import { isProgramRequest } from './engine.js'
+import { isPerson, PROGRAM_SENDER } from './engine.js'
 import { Refused } from './ledger.js'
 import { createWorktrees } from './worktrees.js'
 
@@ -27,7 +27,7 @@ export function textOf(content) {
 }
 
 export const personOf = (source) => source?.principal?.name ?? source?.principal?.id ?? 'person'
-const fromPerson = (message) => message?.source?.kind === 'user' && !isProgramRequest(message.source.rpcId)
+const fromPerson = (message) => isPerson(message?.source)
 
 export function sessionIdOf(agent) {
   return agent.session?.id ?? agent.id
@@ -109,7 +109,7 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
       const agent = await resolveAgent(ctx, session)
       decorate(agent)
       if (carries(agent, id)) return
-      const message = { id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'user', rpcId: id } }
+      const message = { id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'user', rpcId: id, principal: PROGRAM_SENDER } }
       if (steer && agent.status === 'running') agent.steer(message)
       else agent.followup(message)
     },

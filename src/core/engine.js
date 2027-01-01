@@ -6,6 +6,8 @@ export const PROGRAM = 'work'
 export const PARENT = 'parent'
 export const requestId = (...parts) => [PROGRAM, ...parts].join(':')
 export const isProgramRequest = (id) => typeof id === 'string' && id.startsWith(`${PROGRAM}:`)
+export const PROGRAM_SENDER = { kind: 'external', channel: PROGRAM, id: PROGRAM, name: 'the work program' }
+export const isPerson = (source) => source?.kind === 'user' && !isProgramRequest(source.rpcId) && !LIMITS.notPeople.includes(source.principal?.kind)
 
 function reportLines(report) {
   if (report === null || report === undefined) return ['The worker ended its turn without a report.']
