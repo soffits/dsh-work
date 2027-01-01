@@ -4,7 +4,7 @@ import { NOBODY_ASKED } from '../../src/core/brief.js'
 import { createEngine, isProgramRequest, requestId } from '../../src/core/engine.js'
 import { Refused, openLedger } from '../../src/core/ledger.js'
 
-function world({ checks = [], lands = [], opens = [], places = [], width } = {}) {
+function world({ checks = [], lands = [], opens = [], places = [], seals = [], slow = 0, width } = {}) {
   let clock = 1_000
   const ledger = openLedger(':memory:', { now: () => (clock += 1) })
   const sent = []
@@ -13,6 +13,7 @@ function world({ checks = [], lands = [], opens = [], places = [], width } = {})
   const discarded = []
   const tidied = []
   const prepared = []
+  const down = new Set()
   const said = new Map([['chat-1', [{ message: 'm1', person: 'ana', text: 'Make the importer handle empty files.', at: 500 }]]])
   let sessions = 0
   const host = {
@@ -24,6 +25,7 @@ function world({ checks = [], lands = [], opens = [], places = [], width } = {})
     prepare: async ({ task, after }) => {
       const fault = places.shift()
       if (fault !== undefined) throw new Error(fault)
+      if (slow > 0) await new Promise((resolve) => setTimeout(resolve, slow))
       prepared.push({ task: task.id, after: after?.id })
       return { dir: `/wt/${task.id}`, commits: { '': 'abc' } }
     },
@@ -33,14 +35,21 @@ function world({ checks = [], lands = [], opens = [], places = [], width } = {})
       return `worker-${(sessions += 1)}`
     },
     branch: (attempt) => (Object.keys(attempt.commits).length === 0 ? undefined : `work/${attempt.dir.split('/').at(-1)}`),
-    seal: async ({ attempt }) => ({ head: `head-${attempt.id}`, changed: ['src/import/read.js'] }),
+    seal: async ({ attempt }) => {
+      const fault = seals.shift()
+      if (fault !== undefined) throw new Error(fault)
+      return { head: `head-${attempt.id}`, changed: ['src/import/read.js'] }
+    },
     land: async ({ attempt }) => {
       const refused = lands.shift()
-      return refused === undefined ? { landed: `merge-${attempt.id}` } : { refused }
+      return refused === undefined ? { landed: `merge-${attempt.id}` } : typeof refused === 'string' ? { refused } : refused
     },
     discard: async ({ attempt }) => { discarded.push(attempt.id) },
     tidy: async ({ attempt }) => { tidied.push(attempt.id) },
-    send: async (session, message) => { sent.push({ session, ...message }) },
+    send: async (session, message) => {
+      if (down.has(session)) throw new Error(`${session} cannot be resumed`)
+      sent.push({ session, ...message })
+    },
     keep: async (name) => `/kept/${name}`,
     check: async ({ name }) => ({ exitCode: checks.shift() ?? 0, outputFile: `/kept/${name}` }),
     release: async (session) => { released.push(session) },
@@ -48,7 +57,7 @@ function world({ checks = [], lands = [], opens = [], places = [], width } = {})
   }
   const engine = createEngine({ ledger, host })
   const piece = (extra = {}) => ({ project: '/repo', title: 'Importer: empty files', goal: 'An empty input file imports as zero rows instead of failing.', task: 'The reader in src/import.', check: 'npm test', ...extra })
-  return { ledger, engine, host, sent, released, notified, discarded, tidied, prepared, said, piece }
+  return { ledger, engine, host, sent, released, notified, discarded, tidied, prepared, said, down, piece }
 }
 
 async function finish(engine, session, report = { state: 'pass', changed: 'read.js' }) {
@@ -90,7 +99,7 @@ test('a piece nobody asked for says so, and a message is quoted only when it exi
   const chosen = await engine.dispatch('chat-1', piece({ title: 'Own idea in a chat', sources: [] }))
   assert.equal(chosen.quoted, 'nobody: the brief says no person asked for this piece')
   assert.doesNotMatch(ledger.attempt(2).brief, /Make the importer/)
-  await assert.rejects(engine.dispatch('chat-1', piece({ sources: [99] })), /source 99 is not a message of a person/)
+  await assert.rejects(engine.dispatch('chat-1', piece({ sources: [99] })), /source 99 is not a message a person wrote in this session/)
 })
 
 test('the board of a session lists what people said there, so their messages can be named', async () => {
@@ -169,13 +178,106 @@ test('a turn a person started in a worker\'s session settles nothing, and their 
   assert.equal(engine.heard('chat-1', { person: 'ana', message: 'm8', text: 'Hello.', at: 950 }), undefined)
 })
 
+test('a report made in a turn a person started settles the task', async () => {
+  const { engine, ledger, piece } = world()
+  await engine.dispatch('chat-1', piece({ check: '' }))
+  engine.heard('worker-1', { person: 'ana', message: 'm7', text: 'Just finish it.', at: 900 })
+  engine.report('worker-1', { state: 'pass' })
+  assert.equal((await engine.turnEnded('worker-1', { answer: 'Done.', program: false })).settled.state, 'done')
+  assert.equal(ledger.task(1).state, 'done')
+})
+
+test('a person\'s message to a worker is one source and one notice however often it is heard', async () => {
+  const { engine, ledger, piece } = world()
+  await engine.dispatch('chat-1', piece())
+  const first = engine.heard('worker-1', { person: 'ana', message: 'm7', text: 'Skip the BOM too.', at: 900 })
+  const again = engine.heard('worker-1', { person: 'ana', message: 'm7', text: 'Skip the BOM too.', at: 901 })
+  assert.equal(again.id, first.id)
+  assert.equal(ledger.board('p:/repo').filter((post) => /wrote to the worker/.test(post.text)).length, 1)
+})
+
+test('a turn that did not complete settles nothing and is told to the session that gave the task', async () => {
+  const { engine, ledger, sent, piece } = world()
+  await engine.dispatch('chat-1', piece())
+  sent.length = 0
+  assert.deepEqual(await engine.turnEnded('worker-1', { answer: 'half', program: true, reason: 'aborted' }), { stopped: 'aborted' })
+  assert.equal(ledger.task(1).state, 'running')
+  assert.deepEqual(sent.map((message) => [message.session, message.text]), [['chat-1', 'The worker of task 1 stopped before it finished (aborted). The task is still open, and a post that names it starts the worker again.']])
+  assert.equal((await finish(engine, 'worker-1')).settled.state, 'done')
+})
+
+test('two sessions that dispatch at the same moment each get their own worker', async () => {
+  const { engine, ledger, piece } = world({ slow: 5 })
+  const both = await Promise.all([engine.dispatch('chat-1', piece({ title: 'One' })), engine.dispatch('chat-2', piece({ title: 'Two', sources: [] }))])
+  assert.deepEqual(both.map((answer) => answer.state), ['running', 'running'])
+  assert.deepEqual(both.map((answer) => ledger.attemptOfSession(answer.session).task).sort(), [1, 2])
+  assert.deepEqual(both.map((answer) => ledger.attemptOfSession(answer.session).task), both.map((answer) => answer.task))
+  assert.deepEqual(ledger.attempts(1).length + ledger.attempts(2).length, 2)
+})
+
+test('a session that cannot be told does not hold the queue, and is told after the next start', async () => {
+  const { engine, ledger, sent, down, piece } = world({ width: 1 })
+  await engine.dispatch('chat-1', piece({ check: '' }))
+  await engine.dispatch('chat-2', piece({ title: 'Waiting', check: '', sources: [] }))
+  down.add('chat-1')
+  assert.equal((await finish(engine, 'worker-1')).settled.state, 'done')
+  assert.deepEqual([ledger.task(2).state, engine.events('p:/repo').filter((event) => event.kind === 'unsent').length], ['running', 1])
+  down.delete('chat-1')
+  sent.length = 0
+  await engine.recover()
+  assert.deepEqual(sent.map((message) => [message.session, message.id]), [['chat-1', 'work:post:1']])
+})
+
+test('queued tasks start when the program starts again', async () => {
+  const { engine, ledger, piece } = world()
+  await engine.dispatch('chat-1', piece())
+  ledger.dispatch({ project: 'p:/repo', session: 'chat-1', title: 'Left queued', goal: 'g' })
+  await engine.recover()
+  assert.equal(ledger.task(2).state, 'running')
+})
+
+test('what a worker left that cannot be committed leaves the task in review with the reason', async () => {
+  const { engine, ledger, piece } = world({ seals: ['pre-commit hook failed'] })
+  await engine.dispatch('chat-1', piece({ check: '' }))
+  assert.equal((await finish(engine, 'worker-1')).settled.state, 'review')
+  assert.match(ledger.attempt(1).answer_clip, /^The program could not commit what the worker left in \/wt\/1: pre-commit hook failed\nAll done\./)
+})
+
+test('a question asked after a failed check is waited for', async () => {
+  const { engine, ledger, piece } = world({ checks: [1, 0] })
+  await engine.dispatch('chat-1', piece())
+  engine.report('worker-1', { state: 'pass' })
+  assert.deepEqual(await engine.turnEnded('worker-1', { program: true }), { retry: true })
+  await engine.ask('worker-1', { question: 'The fixture needs deleting. Go ahead?' })
+  assert.deepEqual(await engine.turnEnded('worker-1', { program: true }), { waiting: true })
+  assert.deepEqual([ledger.task(1).state, ledger.askRow(1).state], ['running', 'open'])
+  await engine.answer(1, { by: 'ana', text: 'yes' })
+  assert.equal((await finish(engine, 'worker-1')).settled.state, 'done')
+})
+
+test('a message is read and quoted only where it was written', async () => {
+  const { engine, said, piece } = world()
+  said.set('chat-2', [{ message: 'x1', person: 'ben', text: 'The rent went up.', at: 600 }])
+  await engine.board('chat-2')
+  await engine.dispatch('chat-1', piece())
+  assert.equal((await engine.board('chat-2', { source: 1 })).source.text, 'The rent went up.')
+  await assert.rejects(engine.board('chat-1', { source: 1 }), /no source 1 that this session can read/)
+  await assert.rejects(engine.board('worker-1', { source: 1 }), /no source 1 that this session can read/)
+  await assert.rejects(engine.board('worker-1', { source: 77 }), /no source 77 that this session can read/)
+  await assert.rejects(engine.dispatch('chat-1', piece({ sources: [1] })), /source 1 is not a message a person wrote in this session or to a worker of this project/)
+  assert.equal((await engine.board('worker-1', { source: 2 })).source.person, 'ana')
+  const direct = engine.heard('worker-1', { person: 'ana', message: 'm7', text: 'Skip the BOM too.', at: 900 })
+  assert.equal((await engine.board('chat-1', { source: direct.id })).source.text, 'Skip the BOM too.')
+  assert.equal((await engine.dispatch('chat-1', piece({ title: 'Also the BOM', sources: [direct.id] }))).task, 2)
+})
+
 test('a fix round is a new worker that starts from the earlier branch and gets the earlier report', async () => {
   const { engine, ledger, prepared, piece } = world()
   await engine.dispatch('chat-1', piece({ check: '' }))
   await finish(engine, 'worker-1', { state: 'issues', changed: 'read.js', open: 'Empty files with a BOM still fail.' })
   const again = await engine.dispatch('chat-1', piece({ title: 'Importer: BOM', continues: 1, check: '' }))
   assert.deepEqual([again.session, prepared.at(-1)], ['worker-2', { task: 2, after: 1 }])
-  assert.match(ledger.attempt(2).brief, /## Earlier work\n\nThis piece continues task 1, "Importer: empty files"\. Your folder starts from its branch work\/1\.\nIts brief and answer: \/kept\/attempt-1-answer\.md\n\nstate: issues\nchanged: read\.js\nopen: Empty files with a BOM still fail\./)
+  assert.match(ledger.attempt(2).brief, /## Earlier work\n\nThis piece continues task 1, "Importer: empty files"\. Your folder starts from its branch work\/1\.\nIts last answer: \/kept\/attempt-1-answer\.md\n\nstate: issues\nchanged: read\.js\nopen: Empty files with a BOM still fail\./)
   await assert.rejects(engine.dispatch('chat-1', piece({ project: '/other', continues: 1 })), /task 1 is not an earlier task of this project/)
 })
 
@@ -239,6 +341,16 @@ test('a worker that ends its turn to wait for an answer on the board is not sett
   assert.deepEqual(sent.filter((message) => message.session === 'worker-4').map((message) => [message.id, message.steer, message.text]), [['work:unanswered:8:5', true, 'Task 5 settled without answering your post on the board; its report is there (`work_board`). Go on with what you have.']])
 })
 
+test('a post cannot name its own task, and says which named tasks have no worker to read it', async () => {
+  const { engine, piece } = world()
+  await engine.dispatch('chat-1', piece({ check: '' }))
+  await engine.dispatch('chat-1', piece({ title: 'Second', check: '' }))
+  await assert.rejects(engine.post('worker-1', { text: 'Anyone?', names: [1] }), /task 1 is your own/)
+  await finish(engine, 'worker-2')
+  assert.deepEqual(await engine.post('worker-1', { text: 'Which column?', names: [2] }), { post: 2, noWorker: [2], note: 'a task with no running worker reads the board only if it is continued' })
+  assert.equal((await engine.turnEnded('worker-1', { program: true })).settled.state, 'review')
+})
+
 test('a message of a person is forwarded whole, only from the session it was written in', async () => {
   const { engine, sent, piece } = world()
   await engine.dispatch('chat-1', piece())
@@ -271,6 +383,16 @@ test('a person merges finished work into a project without a remote, once', asyn
   assert.deepEqual([done.state, done.landed, discarded], ['done', 'merge-1', [1]])
   assert.match(ledger.board('p:/repo').at(-1).text, /ana accepted task 1; it is in the project as merge-1\./)
   await assert.rejects(engine.land(1, { by: 'ana' }), /in the project already/)
+})
+
+test('a merge that stopped half way says what is in, and work that changed nothing is accepted once', async () => {
+  const { engine, host, piece } = world({ lands: [{ refused: 'it does not merge cleanly into the project (beta)', partly: 'alpha@0123456789ab' }] })
+  await engine.dispatch('chat-1', piece({ check: '' }))
+  await finish(engine, 'worker-1')
+  await assert.rejects(engine.land(1, { by: 'ana' }), /task 1 is only partly in the project: it does not merge cleanly into the project \(beta\); already merged: alpha@0123456789ab/)
+  host.land = async () => ({})
+  assert.deepEqual([(await engine.land(1, { by: 'ana' })).landed, engine.overview('p:/repo').tasks[0].accepted], [null, true])
+  await assert.rejects(engine.land(1, { by: 'ana' }), /task 1 was accepted already; it left nothing to merge/)
 })
 
 test('after a stop, workers without a session are reopened and a notice never sent is sent', async () => {

@@ -106,6 +106,8 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
     attempts: (taskId) => all('SELECT * FROM attempt WHERE task = ? ORDER BY id', taskId),
     evidence: (attemptId) => all('SELECT * FROM evidence WHERE attempt = ? ORDER BY id', attemptId),
     sources: (ids) => ids.map((id) => one('SELECT * FROM source WHERE id = ?', id)),
+    sourceOf: (session, message) => one('SELECT * FROM source WHERE session = ? AND message = ?', session, message),
+    accepted: (taskId) => one("SELECT seq FROM event WHERE kind = 'accept' AND json_extract(refs, '$.task') = ?", taskId) !== undefined,
     projectSources(projectId) {
       const named = new Set(all('SELECT sources FROM task WHERE project = ?', projectId).flatMap((row) => row.sources))
       return all('SELECT * FROM source ORDER BY id').filter((row) => row.project === projectId || named.has(row.id))
@@ -139,7 +141,13 @@ export function openLedger(file, { now = () => Date.now(), onEvent = () => {} } 
         }
         if (continues !== null && task(continues)?.project !== projectId) throw new Refused(`task ${continues} is not an earlier task of this project`)
         if (!Array.isArray(areas) || areas.length === 0) throw new Refused('the scope is a list of paths; leave it out for the whole project')
-        const normalized = [...new Set(areas.map(normalizeArea))].sort()
+        const normalized = [...new Set(areas.map((area) => {
+          try {
+            return normalizeArea(area)
+          } catch (error) {
+            throw new Refused(error.message)
+          }
+        }))].sort()
         if (check.includes('\n')) throw new Refused('the check is one command')
         const at = now()
         const { lastInsertRowid } = run(

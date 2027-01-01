@@ -669,7 +669,7 @@ button.wk-section{cursor:pointer;min-height:36px}
     }
 
     const shortLanded = landed => landed.split(', ').map(part => (part.includes('@') ? `${part.slice(0, part.indexOf('@'))}@${part.slice(part.indexOf('@') + 1, part.indexOf('@') + 8)}` : part.slice(0, 7))).join(', ')
-    const unmerged = task => (task.state === 'done' && !task.landed ? task.attempts.at(-1)?.branch ?? null : null)
+    const unmerged = task => (task.state === 'done' && !task.landed && !task.accepted ? task.attempts.at(-1)?.branch ?? null : null)
     const dotOf = state => (state === 'running' ? 'ongoing' : state === 'idle' ? 'done' : 'idle')
     const dotStyle = (kit, state) => (state === 'done' ? { background: 'none', boxShadow: `inset 0 0 0 1.5px ${kit.toneColor('ok')}` } : { background: kit.toneColor(TASK_TONE[state] ?? 'muted') })
 
@@ -875,14 +875,15 @@ button.wk-section{cursor:pointer;min-height:36px}
           .filter(attempt => time === null || (lives.attempts[attempt.id]?.[0] ?? Infinity) <= time)
           .map(attempt => ({ ...attempt, over: time === null ? attempt.state !== 'running' : (lives.attempts[attempt.id][1] ?? Infinity) <= time }))
         const waiting = state === 'queued' && time === null ? task.waiting : null
-        return [task.id, { state, asking, attempts, waiting }]
+        const landed = time === null || (lives.landed?.[task.id] ?? Infinity) <= time ? task.landed : null
+        return [task.id, { state, asking, attempts, waiting, landed }]
       }))
     }
 
     function standingOf(task, life, t) {
       const last = task.attempts.at(-1)
       if (life.asking) return { tone: 'warn', text: t('graph.asks') }
-      if (life.state === 'done') return task.landed ? { tone: 'ok', text: t('graph.inProject'), mono: shortLanded(task.landed) } : { tone: 'ok', text: t('task.done'), mono: task.attempts.at(-1)?.branch ?? null }
+      if (life.state === 'done') return life.landed ? { tone: 'ok', text: t('graph.inProject'), mono: shortLanded(life.landed) } : { tone: 'ok', text: t('task.done'), mono: task.attempts.at(-1)?.branch ?? null }
       if (life.state === 'review') return { tone: 'warn', text: last?.report === 'issues' ? t('task.issues') : t('task.waitsReview') }
       if (life.state === 'failed') return { tone: 'bad', text: last?.check && last.check.exit !== 0 ? t('graph.checkFailed') : last?.reason || t('task.failed') }
       if (life.state === 'blocked') return { tone: 'warn', text: t('graph.blocked') }

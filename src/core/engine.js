@@ -25,6 +25,9 @@ export function createEngine({ ledger, host }) {
     const attempt = ledger.attemptOfSession(session)
     return attempt === undefined ? undefined : { attempt, task: ledger.task(attempt.task) }
   }
+  const pumping = new Map()
+  const reported = new Set()
+  const readable = (source, session, projects) => source !== undefined && (source.session === session || (source.project !== null && projects.includes(source.project)))
   const requireWorker = (session) => workerOf(session) ?? (() => { throw new Refused('this session holds no task') })()
 
   async function projectAt(dir) {
@@ -54,7 +57,7 @@ export function createEngine({ ledger, host }) {
       repos: Object.keys(place.commits),
       project: project.dir,
       others: ledger.tasks(project.id).filter((other) => other.state === 'running' && other.id !== task.id),
-      earlier: earlier === undefined ? undefined : { task: ledger.task(task.continues), attempt: earlier, branch: host.branch(earlier) },
+      earlier: earlier === undefined ? undefined : { task: ledger.task(task.continues), attempt: earlier, branch: host.branch(earlier), landed: ledger.task(task.continues).landed },
     })
     return open(project, task, ledger.begin(task.id, { route: task.route, dir: place.dir, brief, commits: place.commits }))
   }
@@ -90,7 +93,13 @@ export function createEngine({ ledger, host }) {
     else await wake(task, post)
   }
 
-  async function pump(projectId, { quiet } = {}) {
+  function pump(projectId, options) {
+    const next = (pumping.get(projectId) ?? Promise.resolve()).then(() => pumpNow(projectId, options))
+    pumping.set(projectId, next.catch(() => {}))
+    return next
+  }
+
+  async function pumpNow(projectId, { quiet } = {}) {
     const started = []
     for (;;) {
       const [task] = ledger.startable(projectId)
@@ -103,6 +112,7 @@ export function createEngine({ ledger, host }) {
 
   async function publish({ project, task, author, kind, text, names, from }) {
     const targets = []
+    const asleep = []
     for (const name of names) {
       if (name === PARENT) {
         if (task === null) throw new Refused(`"${PARENT}" is the session that gave a worker its task; only a worker can name it`)
@@ -110,15 +120,17 @@ export function createEngine({ ledger, host }) {
         continue
       }
       if (ledger.task(Number(name))?.project !== project) throw new Refused(`${name} is neither "${PARENT}" nor a task of this project`)
+      if (Number(name) === task) throw new Refused(`task ${name} is your own; name the one you want an answer from`)
       const attempt = ledger.attempts(Number(name)).at(-1)
       if (attempt?.state === 'running') targets.push({ session: attempt.session, steer: true, attempt: attempt.id })
+      else asleep.push(Number(name))
     }
     const post = ledger.post({ project, task, author, kind, text: text.trim(), names })
     for (const target of targets) {
       if (target.session === from) continue
       await host.send(target.session, { id: requestId('post', post.id, ...(target.attempt === undefined ? [] : [target.attempt])), text: `On the board, from ${post.author}: ${post.text}`, steer: target.steer })
     }
-    return { post: post.id }
+    return { post: post.id, ...(asleep.length === 0 ? {} : { noWorker: asleep, note: 'a task with no running worker reads the board only if it is continued' }) }
   }
 
   function awaited(attempt) {
@@ -136,12 +148,17 @@ export function createEngine({ ledger, host }) {
       const { asked, from } = awaited(other)
       if (asked === undefined || from.length > 0 || !asked.names.map(String).includes(String(settled.task))) continue
       if (ledger.board(task.project).some((post) => post.id > asked.id && post.names.map(String).includes(String(task.id)))) continue
-      await host.send(other.session, { id: requestId('unanswered', asked.id, settled.id), text: `Task ${settled.task} settled without answering your post on the board; its report is there (\`work_board\`). Go on with what you have.`, steer: true })
+      await host.send(other.session, { id: requestId('unanswered', asked.id, settled.id), text: `Task ${settled.task} settled without answering your post on the board; its report is there (\`work_board\`). Go on with what you have.`, steer: true }).catch(() => {})
     }
   }
 
   async function wake(task, post) {
-    await host.send(task.session, { id: requestId('post', post.id), text: post.text })
+    try {
+      await host.send(task.session, { id: requestId('post', post.id), text: post.text })
+    } catch (error) {
+      ledger.note(task.project, 'unsent', { post: post.id, why: clip(String(error?.message ?? error), 200) })
+      return
+    }
     ledger.note(task.project, 'wake', { post: post.id })
   }
 
@@ -149,9 +166,14 @@ export function createEngine({ ledger, host }) {
     const file = answer === '' ? null : await host.keep(`attempt-${attempt.id}-answer.md`, answer)
     const before = ledger.task(attempt.task)
     const project = ledger.project(before.project)
-    const sealed = await host.seal({ project, task: before, attempt })
-    if (sealed !== undefined) ledger.seal(attempt.id, sealed.head)
-    const task = ledger.settle(attempt.id, { state, answerClip: clip(answer, LIMITS.clip.post), answerFile: file })
+    let unsealed = ''
+    try {
+      const sealed = await host.seal({ project, task: before, attempt })
+      if (sealed !== undefined) ledger.seal(attempt.id, sealed.head)
+    } catch (error) {
+      unsealed = `The program could not commit what the worker left in ${attempt.dir}: ${clip(String(error?.message ?? error), 300)}\n`
+    }
+    const task = ledger.settle(attempt.id, { state: unsealed !== '' && state === 'done' ? 'review' : state, answerClip: clip(unsealed + answer, LIMITS.clip.post), answerFile: file })
     await host.release(attempt.session)
     if (task.state === 'done') await host.tidy({ project, attempt })
     await announce(ledger.attempt(attempt.id))
@@ -178,10 +200,11 @@ export function createEngine({ ledger, host }) {
       const task = ledger.task(taskId)
       if (task === undefined || (task.state !== 'review' && task.state !== 'done')) throw new Refused(`task ${taskId} has no finished work to merge`)
       if (task.landed !== null) throw new Refused(`task ${taskId} is in the project already, as ${task.landed}`)
+      if (ledger.accepted(taskId)) throw new Refused(`task ${taskId} was accepted already; it left nothing to merge`)
       const project = ledger.project(task.project)
       const attempt = ledger.attempts(taskId).at(-1)
-      const { refused, landed = null } = attempt.head === null ? {} : await host.land({ project, task, attempt })
-      if (refused !== undefined) throw new Refused(`task ${taskId} is not in the project: ${refused}`)
+      const { refused, partly, landed = null } = attempt.head === null ? {} : await host.land({ project, task, attempt })
+      if (refused !== undefined) throw new Refused(partly === undefined ? `task ${taskId} is not in the project: ${refused}` : `task ${taskId} is only partly in the project: ${refused}; already merged: ${partly}`)
       const done = ledger.accept(taskId, { by, landed })
       if (landed !== null) await host.discard({ project, attempt })
       ledger.post({ project: project.id, task: taskId, author: by, kind: 'notice', text: landed === null ? `${by} accepted task ${taskId}.` : `${by} accepted task ${taskId}; it is in the project as ${landed}.`, names: [] })
@@ -191,6 +214,8 @@ export function createEngine({ ledger, host }) {
     heard(session, { person, message, text, at }) {
       const worker = workerOf(session)
       if (worker === undefined) return undefined
+      const known = ledger.sourceOf(session, message)
+      if (known !== undefined) return known
       const source = ledger.addSource({ project: worker.task.project, person, session, message, text, at })
       ledger.post({ project: worker.task.project, task: worker.task.id, author: person, kind: 'notice', text: `${person} wrote to the worker of task ${worker.task.id} directly (source ${source.id}).`, names: [] })
       return source
@@ -200,9 +225,10 @@ export function createEngine({ ledger, host }) {
       if (workerOf(session) !== undefined) throw new Refused('a worker does not hand its task on')
       const project = await projectAt(dir)
       const named = sources ?? (await quotable(session, 1)).map((source) => source.id)
+      for (const [at, found] of ledger.sources(named).entries()) if (!readable(found, session, [project.id])) throw new Refused(`source ${named[at]} is not a message a person wrote in this session or to a worker of this project`)
       const task = ledger.dispatch({ ...fields, sources: named, project: project.id, session })
-      const started = await pump(project.id, { quiet: task.id })
-      const attempt = started.find((row) => row.task === task.id)
+      await pump(project.id, { quiet: task.id })
+      const attempt = ledger.attempts(task.id).findLast((row) => row.state === 'running')
       const failed = ledger.task(task.id).state === 'failed' ? ledger.attempts(task.id).at(-1) : undefined
       if (failed !== undefined) throw new Refused(`task ${task.id} is recorded and failed: ${failed.answer_clip}`)
       const quoted = named.length === 0 ? { quoted: 'nobody: the brief says no person asked for this piece' } : { quoted: named }
@@ -244,6 +270,7 @@ export function createEngine({ ledger, host }) {
         sessions: [...new Set(tasks.map((task) => task.session))],
         tasks: tasks.map((task) => ({
           ...task,
+          accepted: ledger.accepted(task.id),
           waiting: ledger.waitingOn(task.id) ?? replyAwaited(task),
           attempts: ledger.attempts(task.id).map(({ brief, ...attempt }) => {
             const last = ledger.evidence(attempt.id).at(-1)
@@ -272,7 +299,9 @@ export function createEngine({ ledger, host }) {
     async board(session, { after = 0, source, project: dir } = {}) {
       if (source !== undefined) {
         const [found] = ledger.sources([source])
-        if (found === undefined) throw new Refused(`no source ${source}`)
+        const own = workerOf(session)?.task
+        const projects = own === undefined ? ledger.tasksOfSession(session).map((task) => task.project) : [own.project]
+        if (!readable(found, session, projects) && own?.sources.includes(found?.id) !== true) throw new Refused(`no source ${source} that this session can read`)
         return { source: found }
       }
       const worker = workerOf(session)
@@ -295,6 +324,7 @@ export function createEngine({ ledger, host }) {
     report(session, fields) {
       const { attempt } = requireWorker(session)
       ledger.report(attempt.id, fields)
+      reported.add(session)
       return { recorded: true }
     },
 
@@ -313,13 +343,21 @@ export function createEngine({ ledger, host }) {
       return ask
     },
 
-    async turnEnded(session, { answer = '', program }) {
+    async turnEnded(session, { answer = '', program, reason = 'completed' }) {
       const attempt = ledger.attemptOfSession(session)
-      if (attempt === undefined || attempt.state !== 'running' || !program) return undefined
+      const fresh = reported.delete(session)
+      if (attempt === undefined || attempt.state !== 'running') return undefined
       const task = ledger.task(attempt.task)
+      if (reason !== 'completed') {
+        const post = ledger.post({ project: task.project, task: task.id, author: PROGRAM, kind: 'notice', text: `The worker of task ${task.id} stopped before it finished (${clip(reason, 200)}). The task is still open, and a post that names it starts the worker again.`, names: [PARENT] })
+        await wake(task, post)
+        return { stopped: reason }
+      }
+      if (!program && !fresh) return undefined
       const waiting = ledger.asks(task.project).some((ask) => ask.attempt === attempt.id)
-      if (waiting && attempt.report === null) return { waiting: true }
-      if (attempt.report === null && awaited(attempt).from.length > 0) return { waiting: true }
+      const unreported = attempt.report === null || !fresh
+      if (waiting && unreported) return { waiting: true }
+      if (unreported && awaited(attempt).from.length > 0) return { waiting: true }
       if (ledger.needsCheck(attempt.id)) {
         const result = await host.check({ dir: attempt.dir, command: task.check_command, name: `attempt-${attempt.id}-check-${attempt.checks + 1}.txt` })
         ledger.addEvidence(attempt.id, { command: task.check_command, exitCode: result.exitCode, outputFile: result.outputFile })
@@ -334,25 +372,35 @@ export function createEngine({ ledger, host }) {
     },
 
     async recover() {
-      for (const attempt of ledger.unbound()) {
-        const task = ledger.task(attempt.task)
-        const reopened = await open(ledger.project(task.project), task, attempt)
-        if (reopened.state !== 'running') await announce(reopened)
+      const careful = async (what, work) => {
+        try {
+          await work()
+        } catch (error) {
+          host.warn?.(`work: recover: ${what}: ${error?.message ?? error}`)
+        }
       }
-      for (const attempt of ledger.live()) if (!ledger.briefed(attempt.id)) await brief(ledger.project(ledger.task(attempt.task).project), attempt)
+      for (const attempt of ledger.unbound()) {
+        await careful(`attempt ${attempt.id}`, async () => {
+          const task = ledger.task(attempt.task)
+          const reopened = await open(ledger.project(task.project), task, attempt)
+          if (reopened.state !== 'running') await announce(reopened)
+        })
+      }
+      for (const attempt of ledger.live()) if (!ledger.briefed(attempt.id)) await careful(`brief of attempt ${attempt.id}`, () => brief(ledger.project(ledger.task(attempt.task).project), attempt))
       const sent = new Set()
       const pending = []
       for (const project of ledger.projects()) {
         for (const event of ledger.events(project.id)) {
           if (event.kind === 'wake') sent.add(event.refs.post)
-          if (event.kind === 'post' && event.refs.kind === 'report') pending.push([project, event.refs])
+          if (event.kind === 'post' && event.refs.names?.includes(PARENT) && event.refs.task !== null && (event.refs.kind === 'report' || event.refs.kind === 'notice')) pending.push([project, event.refs])
         }
       }
       for (const [project, refs] of pending) {
         if (sent.has(refs.post)) continue
         const post = ledger.board(project.id, refs.post - 1)[0]
-        await wake(ledger.task(refs.task), post)
+        if (post.author === PROGRAM) await wake(ledger.task(refs.task), post)
       }
+      for (const project of ledger.projects()) await careful(`queue of ${project.dir}`, () => pump(project.id))
     },
   }
 }

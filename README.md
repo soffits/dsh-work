@@ -40,9 +40,24 @@ With several people signing in (through a plugin that provides `requestIdentity`
 
 `all` reads and writes every chat. `mentioned` sees only the chats where someone mentioned that person, and can answer there. Anyone not listed sees nothing.
 
+## Work core
+
+The package holds a second row that runs work as tasks, off until a profile turns it on. Name the agent presets whose sessions may hand work out, and enable the worker preset that comes with it:
+
+```yaml
+- id: work-core
+  disabled: false
+  config:
+    dispatcherPresets: [ standard ]
+- id: work-worker-preset
+  disabled: false
+```
+
+A session of a listed preset then has `work_dispatch`, `work_forward`, `work_post` and `work_board` beside its own tools. A dispatched task becomes a worker session in a git worktree of the project's folder. The worker's first message is a brief the program builds: whom it works for, the messages people wrote (copied from the dispatching session's log), then the goal and task marked as an agent's. The page's Projects view shows the tasks, answers workers' questions and merges a finished branch. Why it is shaped this way: `docs/decisions.md`; what is still open: `docs/queue.md`.
+
 ## Links
 
-`?work=<issue number>` opens that issue's or topic's chat, `?work=<session id>` a session's room, `?work=general` the standing chat, `?work=board` the columns (`&column=needs-owner|doing|waiting|done` picks one) and `?work=chats` the list.
+`?work=<issue number>` opens that issue's or topic's chat, `?work=<session id>` a session's room, `?work=general` the standing chat, `?work=board` the columns (`&column=needs-owner|doing|waiting|done` picks one), `?work=chats` the list and `?work=projects&project=<id>` a project (`&view=graph` as a graph).
 
 ## Board contract
 

@@ -1,18 +1,15 @@
-import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
 import { mkdir, stat, writeFile } from 'node:fs/promises'
-import { homedir, setPriority } from 'node:os'
+import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { attachToWorkspace, createSession, defaultModelOf, resolveAgent, selectSessionModel, sessionModelOf, workspaceDirectory } from '@soffits/dsh-plugin-sdk/channel'
 import { expandHome } from '@soffits/dsh-plugin-sdk/host'
 
+import { runCheck } from './check.js'
 import { isProgramRequest } from './engine.js'
 import { Refused } from './ledger.js'
 import { createWorktrees } from './worktrees.js'
 
-const TIMED_OUT = 124
-const CHECK_PRIORITY = 10
 const safe = (name) => String(name).replace(/[^\w.-]/g, '_')
 
 const ROUTE_POLL_MS = 100
@@ -127,22 +124,7 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
     async check({ dir, command, name }) {
       await mkdir(kept, { recursive: true })
       const outputFile = join(kept, safe(name))
-      const output = createWriteStream(outputFile)
-      const exitCode = await new Promise((resolve) => {
-        const child = spawn('sh', ['-c', command], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] })
-        try {
-          setPriority(child.pid, CHECK_PRIORITY)
-        } catch (error) {
-          warn(`check priority not lowered: ${error.message}`)
-        }
-        const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(TIMED_OUT) }, config.checkTimeoutSeconds * 1000)
-        child.stdout.pipe(output, { end: false })
-        child.stderr.pipe(output, { end: false })
-        child.once('error', (error) => { output.write(String(error)); clearTimeout(timer); resolve(127) })
-        child.once('close', (code, signal) => { clearTimeout(timer); resolve(code ?? (signal === null ? 1 : TIMED_OUT)) })
-      })
-      await new Promise((resolve) => output.end(resolve))
-      return { exitCode, outputFile }
+      return { exitCode: await runCheck({ dir, command, file: outputFile, seconds: config.checkTimeoutSeconds, warn }), outputFile }
     },
 
     async release(session) {
@@ -150,5 +132,6 @@ export function createDshHost({ ctx, config, stateDir, decorate, warn, notify })
     },
 
     notify,
+    warn,
   }
 }

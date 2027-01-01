@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { Refused } from './ledger.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, rm } from 'node:fs/promises'
@@ -42,6 +43,8 @@ async function nested(root, area, depth = NESTED_DEPTH) {
 
 export async function reposOf(root, areas) {
   if (isRepo(root)) return ['']
+  const around = await git(root, ['rev-parse', '--show-toplevel']).catch(() => '')
+  if (around !== '') throw new Refused(`${root} is a folder inside the repository ${around}; give that repository as the project and this folder as the scope`)
   const found = new Set()
   const loose = []
   for (const area of areas) {
@@ -62,7 +65,8 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
     const moves = []
     for (const [repo, start] of Object.entries(attempt.commits)) {
       const target = join(project.dir, repo)
-      const head = await git(target, ['rev-parse', branchOf(attempt)])
+      const head = await git(target, ['rev-parse', '--verify', '-q', `refs/heads/${branchOf(attempt)}`]).catch(() => '')
+      if (head === '') return { refused: refusal(repo, `its branch ${branchOf(attempt)} is gone`) }
       if (head === start) continue
       if (await git(target, ['status', '--porcelain', '--untracked-files=no']) !== '') return { refused: refusal(repo, 'the project folder has changes that are not committed') }
       const clean = await git(target, ['merge-tree', '--write-tree', 'HEAD', head]).then(() => true, () => false)
@@ -83,6 +87,19 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
     return landed.length === 0 ? {} : { landed: landed.join(', ') }
   }
 
+  async function remove(project, attempt) {
+    const repos = Object.keys(attempt.commits)
+    if (repos.length === 0) return
+    for (const repo of repos) {
+      const from = join(project.dir, repo)
+      const to = join(attempt.dir, repo)
+      if (existsSync(to)) await git(from, ['worktree', 'remove', '--force', to]).catch((error) => warn(`worktree ${to} not removed: ${error.message}`))
+      await git(from, ['branch', '-q', '-D', branchOf(attempt)]).catch(() => {})
+    }
+    const inside = relative(base, attempt.dir)
+    if (inside !== '' && !inside.startsWith('..') && !isAbsolute(inside)) await rm(attempt.dir, { recursive: true, force: true })
+  }
+
   return {
     async prepare({ project, task, after }) {
       const repos = await reposOf(project.dir, task.areas)
@@ -90,13 +107,19 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
       const name = `t${task.id}-${randomUUID().slice(0, 8)}`
       const dir = join(base, safe(project.id), name)
       const commits = {}
-      for (const repo of repos) {
-        const from = join(project.dir, repo)
-        const to = join(dir, repo)
-        await mkdir(dirname(to), { recursive: true })
-        const earlier = after === undefined || after.commits[repo] === undefined ? undefined : await git(from, ['rev-parse', '--verify', '-q', branchOf(after)]).catch(() => undefined)
-        commits[repo] = await git(from, ['rev-parse', 'HEAD'])
-        await git(from, ['worktree', 'add', '-q', '-b', `work/${name}`, to, earlier ?? 'HEAD'])
+      try {
+        for (const repo of repos) {
+          const from = join(project.dir, repo)
+          const to = join(dir, repo)
+          await mkdir(dirname(to), { recursive: true })
+          const earlier = after === undefined || after.commits[repo] === undefined ? undefined : await git(from, ['rev-parse', '--verify', '-q', `refs/heads/${branchOf(after)}`]).catch(() => undefined)
+          const head = await git(from, ['rev-parse', 'HEAD'])
+          await git(from, ['worktree', 'add', '-q', '-b', `work/${name}`, to, earlier ?? 'HEAD'])
+          commits[repo] = head
+        }
+      } catch (error) {
+        await remove(project, { dir, commits })
+        throw error
       }
       return { dir, commits }
     },
@@ -110,9 +133,11 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
         const dir = join(attempt.dir, repo)
         if (await git(dir, ['status', '--porcelain']) !== '') {
           await git(dir, ['add', '-A'])
-          await git(dir, [...(await signed(dir)), 'commit', '-q', '-m', `work: task ${task.id}, ${task.title}`])
+          await git(dir, [...(await signed(dir)), '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', `work: task ${task.id}, ${task.title}`])
         }
         const head = await git(dir, ['rev-parse', 'HEAD'])
+        const kept = await git(dir, ['rev-parse', '--verify', '-q', `refs/heads/${branchOf(attempt)}`]).catch(() => '')
+        if (kept !== head) await git(dir, ['update-ref', `refs/heads/${branchOf(attempt)}`, head])
         heads.push(repo === '' ? head : `${repo}@${head.slice(0, 12)}`)
         for (const path of (await git(dir, ['diff', '--name-only', start, head])).split('\n')) if (path !== '') changed.push(repo === '' ? path : `${repo}/${path}`)
       }
@@ -136,17 +161,6 @@ export function createWorktrees({ stateDir, warn = () => {} }) {
       if (inside !== '' && !inside.startsWith('..') && !isAbsolute(inside)) await rm(attempt.dir, { recursive: true, force: true })
     },
 
-    async discard({ project, attempt }) {
-      const repos = Object.keys(attempt.commits)
-      if (repos.length === 0) return
-      for (const repo of repos) {
-        const from = join(project.dir, repo)
-        const to = join(attempt.dir, repo)
-        if (existsSync(to)) await git(from, ['worktree', 'remove', '--force', to]).catch((error) => warn(`worktree ${to} not removed: ${error.message}`))
-        await git(from, ['branch', '-q', '-D', branchOf(attempt)]).catch(() => {})
-      }
-      const inside = relative(base, attempt.dir)
-      if (inside !== '' && !inside.startsWith('..') && !isAbsolute(inside)) await rm(attempt.dir, { recursive: true, force: true })
-    },
+    discard: ({ project, attempt }) => remove(project, attempt),
   }
 }

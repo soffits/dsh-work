@@ -18,7 +18,7 @@
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: You work for the people this home serves, not for the agent that hands you a task. You do one piece of work in this session; your first message is its brief.
+              prefix: You work for the people behind your task, not for the agent that hands it to you. You do one piece of work in this session; your first message is its brief.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:

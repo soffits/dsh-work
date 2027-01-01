@@ -33,6 +33,7 @@ export function apply(ctx, config) {
   const listeners = new Set()
   const ledger = openLedger(join(stateDir, 'ledger.db'), { onEvent: (project, kind, refs) => { for (const listener of listeners) listener({ project, kind, refs }) } })
   const decorated = new WeakSet()
+  const registered = []
   const turns = new Map()
   const chains = new Map()
   let engine
@@ -51,7 +52,7 @@ export function apply(ctx, config) {
     if (role === undefined) return
     decorated.add(agent)
     const session = sessionIdOf(agent)
-    for (const tool of role === 'worker' ? workerTools(engine, session) : dispatcherTools(engine, session)) agent.ctx.effect(() => agent.ctx.tools.register(tool), `work: ${tool.name}`)
+    for (const tool of role === 'worker' ? workerTools(engine, session) : dispatcherTools(engine, session)) registered.push(agent.ctx.effect(() => agent.ctx.tools.register(tool), `work: ${tool.name}`))
   }
 
   const host = createDshHost({ ctx, config, stateDir, decorate, warn, notify: async ({ ask }) => { ctx.emit('work/ask', ask) } })
@@ -79,7 +80,7 @@ export function apply(ctx, config) {
       return
     }
     if (event.type === 'turn/start') {
-      turns.set(id, { program: false, answer: '' })
+      turns.set(id, { program: false, answer: '', reason: 'completed' })
       return
     }
     const turn = turns.get(id)
@@ -89,11 +90,12 @@ export function apply(ctx, config) {
       if (isProgramRequest(source?.rpcId)) turn.program = true
       else hear(id, event.data)
     } else if (event.type === 'assistant/message') {
-      const said = textOf(event.data?.content)
+      const said = textOf(event.data?.message?.content ?? event.data?.content)
       if (said !== '') turn.answer = said
     } else if (event.type === 'turn/end') {
       turns.delete(id)
-      if (isWorker(id)) serially(id, () => engine.turnEnded(id, turn))
+      const reason = event.data?.reason
+      if (isWorker(id)) serially(id, () => engine.turnEnded(id, { ...turn, reason: reason?.error?.message ?? reason?.kind ?? 'completed' }))
     }
   })
 
@@ -119,7 +121,10 @@ export function apply(ctx, config) {
     create: ({ dir }) => engine.projectAt(dir),
   }
   ctx.effect(() => ctx.provide('workCore', core), 'work: core service')
-  ctx.effect(() => () => ledger.close())
+  ctx.effect(() => () => {
+    for (const off of registered.splice(0)) Promise.resolve().then(off).catch(() => {})
+    ledger.close()
+  })
   serially('recover', () => engine.recover())
   logger.info(`work core: ledger in ${stateDir}`)
 }

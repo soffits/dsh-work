@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createWorktrees, reposOf } from '../../src/core/worktrees.js'
@@ -143,4 +143,50 @@ test('a finished piece gives up its folder and keeps its branch, and a fix round
   assert.equal(readFileSync(join(again.dir, 'alpha/new.txt'), 'utf8'), 'first round\n')
   assert.ok(!existsSync(join(again.dir, 'beta/new.txt')))
   assert.equal(git(join(again.dir, 'beta'), 'rev-parse', 'HEAD'), git(join(dir, 'beta'), 'rev-parse', 'HEAD'))
+})
+
+test('work a worker moved to a branch of its own is what gets merged, and a failing hook does not lose it', async (t) => {
+  const { root, trees, task } = world(t)
+  const project = { id: 'p', dir: repo(join(root, 'one')) }
+  mkdirSync(join(project.dir, '.git/hooks'), { recursive: true })
+  writeFileSync(join(project.dir, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 1\n')
+  chmodSync(join(project.dir, '.git/hooks/pre-commit'), 0o755)
+  const place = await trees.prepare({ project, task: task(['']) })
+  const attempt = { dir: place.dir, commits: place.commits }
+  git(place.dir, 'checkout', '-q', '-b', 'feat/own')
+  writeFileSync(join(place.dir, 'a.txt'), 'a\n')
+  git(place.dir, 'add', '-A')
+  git(place.dir, 'commit', '-q', '--no-verify', '-m', 'feat: a')
+  writeFileSync(join(place.dir, 'left.txt'), 'left\n')
+  const sealed = await trees.seal({ task: task(['']), attempt })
+  assert.deepEqual(sealed.changed, ['a.txt', 'left.txt'])
+  assert.equal(git(project.dir, 'rev-parse', trees.branch(attempt)), sealed.head)
+  await trees.tidy({ project, attempt })
+  const landed = await trees.land({ project, task: task(['']), attempt })
+  assert.equal(landed.landed, git(project.dir, 'rev-parse', 'HEAD'))
+  assert.deepEqual([readFileSync(join(project.dir, 'a.txt'), 'utf8'), readFileSync(join(project.dir, 'left.txt'), 'utf8')], ['a\n', 'left\n'])
+})
+
+test('a branch that is gone is a refusal, and a folder inside a repository is not a project', async (t) => {
+  const { root, trees, task } = world(t)
+  const project = { id: 'p', dir: repo(join(root, 'one'), { 'packages/x/a.txt': 'a\n' }) }
+  const place = await trees.prepare({ project, task: task(['']) })
+  const attempt = { dir: place.dir, commits: place.commits }
+  writeFileSync(join(place.dir, 'b.txt'), 'b\n')
+  await trees.seal({ task: task(['']), attempt })
+  await trees.tidy({ project, attempt })
+  git(project.dir, 'branch', '-q', '-D', trees.branch(attempt))
+  assert.match((await trees.land({ project, task: task(['']), attempt })).refused, /^its branch work\/t1-[0-9a-f]{8} is gone$/)
+  await assert.rejects(trees.prepare({ project: { id: 'q', dir: join(project.dir, 'packages/x') }, task: task(['']) }), /packages\/x is a folder inside the repository .*one; give that repository as the project and this folder as the scope/)
+})
+
+test('a piece that cannot be placed in every repository leaves none behind', async (t) => {
+  const { root, trees, task } = world(t)
+  const dir = join(root, 'many')
+  repo(join(dir, 'alpha'))
+  mkdirSync(join(dir, 'beta'))
+  execFileSync('git', ['init', '-q', '-b', 'main', join(dir, 'beta')])
+  await assert.rejects(trees.prepare({ project: { id: 'p', dir }, task: task(['alpha', 'beta']) }))
+  assert.equal(git(join(dir, 'alpha'), 'branch', '--list', 'work/*'), '')
+  assert.equal(git(join(dir, 'alpha'), 'worktree', 'list').split('\n').length, 1)
 })

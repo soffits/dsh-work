@@ -50,13 +50,14 @@ export function graphOf(overview, events) {
   const rows = [...(loose.length > 0 ? [[null, loose]] : []), ...groups]
   const last = rows.length - 1
 
-  const lives = { tasks: {}, asks: [], attempts: {} }
+  const lives = { tasks: {}, asks: [], attempts: {}, landed: {} }
   const open = new Map()
   for (const event of events) {
     const { refs } = event
     const state = TASK_STATE[event.kind]?.(refs)
     if (state !== undefined) (lives.tasks[refs.task] ??= []).push([event.at, state])
     if (event.kind === 'begin') lives.attempts[refs.attempt] = [event.at, null]
+    if (event.kind === 'accept' && refs.landed !== undefined) lives.landed[refs.task] = event.at
     if (event.kind === 'settle' && lives.attempts[refs.attempt] !== undefined) lives.attempts[refs.attempt][1] = event.at
     if (event.kind === 'ask') {
       open.set(refs.ask, { id: refs.ask, task: refs.task, from: event.at, to: null })
